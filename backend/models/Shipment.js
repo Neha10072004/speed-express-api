@@ -46,10 +46,7 @@ const shipmentHistorySchema = new mongoose.Schema(
       default: Date.now,
     },
 
-    // IMPORTANT:
     // Connects the uploaded document to this exact history scan.
-    // Without this field, Mongoose may remove supportingDocumentId
-    // when saving the history subdocument.
     supportingDocumentId: {
       type: mongoose.Schema.Types.ObjectId,
       default: null,
@@ -122,6 +119,57 @@ const supportingDocumentSchema = new mongoose.Schema(
 
 const shipmentSchema = new mongoose.Schema(
   {
+    // ----------------------------------------------
+    // SHIPPING PROVIDER
+    // ----------------------------------------------
+
+    shippingProvider: {
+      type: String,
+      enum: ["Manual", "Ekart"],
+      default: "Manual",
+    },
+
+    // ----------------------------------------------
+    // EKART ELITE INFORMATION
+    // ----------------------------------------------
+
+    ekart: {
+      trackingId: {
+        type: String,
+        default: null,
+        trim: true,
+      },
+
+      waybill: {
+        type: String,
+        default: null,
+        trim: true,
+      },
+
+      vendor: {
+        type: String,
+        default: null,
+        trim: true,
+      },
+
+      orderNumber: {
+        type: String,
+        default: null,
+        trim: true,
+      },
+
+      lastSyncedAt: {
+        type: Date,
+        default: null,
+      },
+
+      rawStatus: {
+        type: String,
+        default: null,
+        trim: true,
+      },
+    },
+
     // ----------------------------------------------
     // BOOKING INFORMATION
     // ----------------------------------------------
@@ -418,7 +466,9 @@ shipmentSchema.pre("save", function (next) {
 
     // Normalize AWD number.
     if (this.awdNumber) {
-      this.awdNumber = this.awdNumber.trim().toUpperCase();
+      this.awdNumber = this.awdNumber
+        .trim()
+        .toUpperCase();
     }
 
     // Skip automatic history when the controller is
@@ -468,10 +518,18 @@ shipmentSchema.pre("save", function (next) {
 // INDEXES
 // --------------------------------------------------
 
-shipmentSchema.index({ trackingNumber: 1 }, { unique: true });
+shipmentSchema.index(
+  { trackingNumber: 1 },
+  { unique: true }
+);
+
 shipmentSchema.index({ awdNumber: 1 });
 shipmentSchema.index({ currentStatus: 1 });
 shipmentSchema.index({ createdAt: -1 });
+
+// Ekart lookup indexes.
+shipmentSchema.index({ "ekart.trackingId": 1 });
+shipmentSchema.index({ "ekart.waybill": 1 });
 
 // --------------------------------------------------
 // EXPORT MODEL

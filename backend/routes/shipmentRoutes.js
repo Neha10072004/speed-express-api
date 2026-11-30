@@ -8,29 +8,15 @@ const router = express.Router();
 // File: backend/routes/shipmentRoutes.js
 // ============================================================
 
-
-// ============================================================
-// IMPORT CONTROLLER
-// ============================================================
-
+// CONTROLLER
 const shipmentController = require("../controllers/shipmentController");
 
-
-// ============================================================
-// IMPORT AUTHENTICATION MIDDLEWARE
-// ============================================================
-
+// AUTHENTICATION
 const { protect } = require("../middleware/authMiddleware");
 
-
-// ============================================================
-// IMPORT FILE UPLOAD MIDDLEWARE
-// ============================================================
-
+// FILE UPLOAD
 const uploadProof = require("../middleware/uploadProof");
-
 const handleUploadError = uploadProof.handleUploadError;
-
 
 // ============================================================
 // 1. CREATE SHIPMENT
@@ -44,7 +30,6 @@ router.post(
   shipmentController.createShipment
 );
 
-
 // ============================================================
 // 2. GET ALL SHIPMENTS
 // GET /api/shipments
@@ -57,7 +42,6 @@ router.get(
   shipmentController.getAllShipments
 );
 
-
 // ============================================================
 // 3. VIEW SUPPORTING DOCUMENT
 // GET /api/shipments/:trackingNumber/documents/:documentId/view
@@ -69,7 +53,6 @@ router.get(
   shipmentController.viewSupportingDocument
 );
 
-
 // ============================================================
 // 4. DOWNLOAD SUPPORTING DOCUMENT
 // GET /api/shipments/:trackingNumber/documents/:documentId/download
@@ -80,7 +63,6 @@ router.get(
   "/:trackingNumber/documents/:documentId/download",
   shipmentController.downloadSupportingDocument
 );
-
 
 // ============================================================
 // 5. VIEW / DOWNLOAD SHIPPING LABEL
@@ -94,19 +76,18 @@ router.get(
   shipmentController.getShippingLabel
 );
 
-
 // ============================================================
 // 6. UPDATE SHIPMENT STATUS
 // PATCH /api/shipments/:trackingNumber/status
 // ADMIN ONLY
 //
-// Expected FormData:
+// FormData:
 // - status
 // - location
 // - remarks
 // - eventDateTime
 // - visibleToCustomer
-// - proofFile (optional)
+// - proofFile (OPTIONAL)
 // ============================================================
 
 router.patch(
@@ -117,30 +98,34 @@ router.patch(
   shipmentController.updateShipmentStatus
 );
 
-
 // ============================================================
 // 7. EDIT EXISTING SHIPMENT HISTORY ENTRY
 // PATCH /api/shipments/:trackingNumber/history/:historyId
 // ADMIN ONLY
 //
-// Updates an existing history entry.
-// Does not create a duplicate history entry.
+// FormData:
+// - status
+// - location
+// - remarks
+// - eventDateTime
+// - visibleToCustomer
+// - proofFile (OPTIONAL)
+//
+// No file is required.
 // ============================================================
 
 router.patch(
   "/:trackingNumber/history/:historyId",
   protect,
+  uploadProof.single("proofFile"),
+  handleUploadError,
   shipmentController.updateShipmentHistoryEntry
 );
-
 
 // ============================================================
 // 8. DELETE ONE SHIPMENT HISTORY ENTRY
 // DELETE /api/shipments/:trackingNumber/history/:historyId
 // ADMIN ONLY
-//
-// Deletes only the selected history entry.
-// Does not delete the complete shipment.
 // ============================================================
 
 router.delete(
@@ -148,7 +133,6 @@ router.delete(
   protect,
   shipmentController.deleteShipmentHistoryEntry
 );
-
 
 // ============================================================
 // 9. DELETE COMPLETE SHIPMENT
@@ -162,20 +146,16 @@ router.delete(
   shipmentController.deleteShipment
 );
 
-
 // ============================================================
 // 10. PUBLIC SHIPMENT TRACKING
 // GET /api/shipments/:trackingNumber
 // PUBLIC
-//
-// Customers can track shipments without logging in.
 // ============================================================
 
 router.get(
   "/:trackingNumber",
   shipmentController.getShipmentByTrackingNumber
 );
-
 
 // ============================================================
 // EXPORT ROUTER

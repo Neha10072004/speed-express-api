@@ -1,3 +1,4 @@
+
 const mongoose = require("mongoose");
 const { GridFSBucket, ObjectId } = require("mongodb");
 const { Readable } = require("stream");
@@ -225,7 +226,7 @@ const saveProof = async (file, trackingNumber) => {
       });
     });
 
-    Readable.from(file.buffer).pipe(uploadStream);
+    Readable.from([file.buffer]).pipe(uploadStream);
   });
 };
 
@@ -418,6 +419,7 @@ const createShipment = async (req, res) => {
 
       packageType,
       status,
+      currentStatus: status,
       currentLocation: currentLocation || "",
       remarks: remarks || "",
 
