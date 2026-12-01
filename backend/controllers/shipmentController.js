@@ -1,4 +1,3 @@
-
 const mongoose = require("mongoose");
 const { GridFSBucket, ObjectId } = require("mongodb");
 const { Readable } = require("stream");
@@ -67,7 +66,6 @@ const normalizeIdentifier = (value) => {
 
 const clean = (value) => {
   if (value === null || value === undefined) return "";
-
   return String(value).trim();
 };
 
@@ -90,12 +88,9 @@ const validateOptionalNumber = (value) => {
 };
 
 const normalizeOptionalString = (value) => {
-  if (value === null || value === undefined) {
-    return null;
-  }
+  if (value === null || value === undefined) return null;
 
   const normalized = String(value).trim();
-
   return normalized === "" ? null : normalized;
 };
 
@@ -104,10 +99,7 @@ const validateBookingDate = (value) =>
   /^\d{4}-\d{2}-\d{2}$/.test(value) &&
   (() => {
     const [year, month, day] = value.split("-").map(Number);
-
-    const date = new Date(
-      Date.UTC(year, month - 1, day)
-    );
+    const date = new Date(Date.UTC(year, month - 1, day));
 
     return (
       date.getUTCFullYear() === year &&
@@ -126,26 +118,19 @@ const validateBookingTime = (value) =>
 
 const getDocumentExtension = (filename = "") => {
   const lastDot = filename.lastIndexOf(".");
-
   return lastDot >= 0
     ? filename.substring(lastDot).toLowerCase()
     : "";
 };
 
-// Supports both boolean true and multipart form value "true".
-const isCustomerVisible = (value) => {
-  return (
-    value === true ||
-    String(value ?? "").trim().toLowerCase() === "true"
-  );
-};
+const isCustomerVisible = (value) =>
+  value === true ||
+  String(value ?? "").trim().toLowerCase() === "true";
 
 const validateSupportingDocument = (file) => {
   if (!file) return null;
 
-  const extension = getDocumentExtension(
-    file.originalname
-  );
+  const extension = getDocumentExtension(file.originalname);
 
   if (!ALLOWED_DOCUMENT_EXTENSIONS.includes(extension)) {
     return (
@@ -158,10 +143,7 @@ const validateSupportingDocument = (file) => {
     return "Document size must not exceed 10 MB.";
   }
 
-  if (
-    !file.buffer ||
-    !Buffer.isBuffer(file.buffer)
-  ) {
+  if (!file.buffer || !Buffer.isBuffer(file.buffer)) {
     return (
       "Uploaded document data is missing. " +
       "Please check the upload middleware."
@@ -195,27 +177,21 @@ const saveProof = async (file, trackingNumber) => {
   }
 
   const bucket = getProofBucket();
+  const originalName = file.originalname || "shipment-document";
 
-  const originalName =
-    file.originalname || "shipment-document";
-
-  const filename = `${Date.now()}-${String(
-    originalName
-  ).replace(/[^a-zA-Z0-9._-]/g, "_")}`;
+  const filename = `${Date.now()}-${String(originalName).replace(
+    /[^a-zA-Z0-9._-]/g,
+    "_"
+  )}`;
 
   return new Promise((resolve, reject) => {
-    const uploadStream = bucket.openUploadStream(
-      filename,
-      {
-        contentType:
-          file.mimetype || "application/octet-stream",
-
-        metadata: {
-          trackingNumber,
-          originalName,
-        },
-      }
-    );
+    const uploadStream = bucket.openUploadStream(filename, {
+      contentType: file.mimetype || "application/octet-stream",
+      metadata: {
+        trackingNumber,
+        originalName,
+      },
+    });
 
     uploadStream.once("error", reject);
 
@@ -238,9 +214,7 @@ const deleteProof = async (fileId) => {
     return;
   }
 
-  await getProofBucket().delete(
-    new ObjectId(String(fileId))
-  );
+  await getProofBucket().delete(new ObjectId(String(fileId)));
 };
 
 /* =========================================================
@@ -248,12 +222,9 @@ const deleteProof = async (fileId) => {
 ========================================================= */
 
 const findShipmentByIdentifier = async (identifier) => {
-  const normalizedIdentifier =
-    normalizeIdentifier(identifier);
+  const normalizedIdentifier = normalizeIdentifier(identifier);
 
-  if (!normalizedIdentifier) {
-    return null;
-  }
+  if (!normalizedIdentifier) return null;
 
   return Shipment.findOne({
     $or: [
@@ -273,18 +244,12 @@ const generateTrackingNumber = async () => {
       "SPEED" +
       Math.floor(100000 + Math.random() * 900000);
 
-    const exists = await Shipment.exists({
-      trackingNumber,
-    });
+    const exists = await Shipment.exists({ trackingNumber });
 
-    if (!exists) {
-      return trackingNumber;
-    }
+    if (!exists) return trackingNumber;
   }
 
-  throw new Error(
-    "Unable to generate a unique tracking number."
-  );
+  throw new Error("Unable to generate a unique tracking number.");
 };
 
 /* =========================================================
@@ -340,12 +305,8 @@ const createShipment = async (req, res) => {
       ? normalizeIdentifier(trackingNumber)
       : "";
 
-    if (
-      bookingType === "Online" &&
-      !finalTrackingNumber
-    ) {
-      finalTrackingNumber =
-        await generateTrackingNumber();
+    if (bookingType === "Online" && !finalTrackingNumber) {
+      finalTrackingNumber = await generateTrackingNumber();
     }
 
     if (!finalTrackingNumber) {
@@ -369,17 +330,11 @@ const createShipment = async (req, res) => {
 
     const indiaNow = getIndiaBookingDateTime();
 
-    const bookingDate = hasOwn(
-      req.body,
-      "bookingDate"
-    )
+    const bookingDate = hasOwn(req.body, "bookingDate")
       ? normalizeOptionalString(req.body.bookingDate)
       : indiaNow.bookingDate;
 
-    const bookingTime = hasOwn(
-      req.body,
-      "bookingTime"
-    )
+    const bookingTime = hasOwn(req.body, "bookingTime")
       ? normalizeOptionalString(req.body.bookingTime)
       : indiaNow.bookingTime;
 
@@ -400,8 +355,7 @@ const createShipment = async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message:
-          "Booking time must be in HH:mm format.",
+        message: "Booking time must be in HH:mm format.",
       });
     }
 
@@ -439,10 +393,7 @@ const createShipment = async (req, res) => {
     ) {
       const parsedWeight = Number(weight);
 
-      if (
-        !Number.isFinite(parsedWeight) ||
-        parsedWeight < 0
-      ) {
+      if (!Number.isFinite(parsedWeight) || parsedWeight < 0) {
         return res.status(400).json({
           success: false,
           message:
@@ -460,10 +411,7 @@ const createShipment = async (req, res) => {
     ) {
       const parsedCount = Number(productCount);
 
-      if (
-        !Number.isInteger(parsedCount) ||
-        parsedCount < 0
-      ) {
+      if (!Number.isInteger(parsedCount) || parsedCount < 0) {
         return res.status(400).json({
           success: false,
           message:
@@ -482,9 +430,7 @@ const createShipment = async (req, res) => {
       shipmentData.eWayBillNumber = eWayBillNumber;
     }
 
-    const shipment = await Shipment.create(
-      shipmentData
-    );
+    const shipment = await Shipment.create(shipmentData);
 
     return res.status(201).json({
       success: true,
@@ -519,7 +465,6 @@ const createShipment = async (req, res) => {
 
 /* =========================================================
    GET ALL SHIPMENTS
-   GET /api/shipments
 ========================================================= */
 
 const getAllShipments = async (req, res) => {
@@ -546,13 +491,9 @@ const getAllShipments = async (req, res) => {
 
 /* =========================================================
    GET PUBLIC SHIPMENT BY TRACKING NUMBER OR AWD NUMBER
-   GET /api/shipments/:trackingNumber
 ========================================================= */
 
-const getShipmentByTrackingNumber = async (
-  req,
-  res
-) => {
+const getShipmentByTrackingNumber = async (req, res) => {
   try {
     const identifier = normalizeIdentifier(
       req.params.trackingNumber
@@ -578,11 +519,6 @@ const getShipmentByTrackingNumber = async (
 
     const shipmentData = shipment.toObject();
 
-    /*
-     * Return only documents approved for customers.
-     * Do not expose the internal GridFS fileId.
-     */
-
     const visibleDocuments = (
       shipment.supportingDocuments || []
     )
@@ -593,38 +529,22 @@ const getShipmentByTrackingNumber = async (
       .map((document) => ({
         _id: String(document._id),
         documentId: String(document._id),
-
         originalName:
           document.originalName ||
           document.filename ||
           "Shipment document",
-
         filename:
           document.originalName ||
           document.filename ||
           "Shipment document",
-
         contentType:
           document.contentType ||
           "application/octet-stream",
-
         size: Number(document.size || 0),
-
-        uploadedAt:
-          document.uploadedAt || null,
+        uploadedAt: document.uploadedAt || null,
       }));
 
-    shipmentData.supportingDocuments =
-      visibleDocuments;
-
-    /*
-     * IMPORTANT:
-     * Attach each customer-visible document to the exact
-     * history event using supportingDocumentId.
-     *
-     * TrackPackage.jsx reads:
-     * event.supportingDocument
-     */
+    shipmentData.supportingDocuments = visibleDocuments;
 
     shipmentData.history = (
       shipment.history || []
@@ -634,20 +554,15 @@ const getShipmentByTrackingNumber = async (
           ? event.toObject()
           : event;
 
-      const matchingDocument =
-        visibleDocuments.find(
-          (document) =>
-            String(document._id) ===
-            String(
-              eventData.supportingDocumentId || ""
-            )
-        );
+      const matchingDocument = visibleDocuments.find(
+        (document) =>
+          String(document._id) ===
+          String(eventData.supportingDocumentId || "")
+      );
 
       return {
         ...eventData,
-
-        supportingDocument:
-          matchingDocument || null,
+        supportingDocument: matchingDocument || null,
       };
     });
 
@@ -668,7 +583,6 @@ const getShipmentByTrackingNumber = async (
 
 /* =========================================================
    UPDATE SHIPMENT DETAILS
-   PATCH /api/shipments/:trackingNumber
 ========================================================= */
 
 const updateShipment = async (req, res) => {
@@ -713,7 +627,6 @@ const updateShipment = async (req, res) => {
     for (const field of editableFields) {
       if (hasOwn(req.body, field)) {
         const value = clean(req.body[field]);
-
         shipment[field] = value;
 
         if (field === "status" && value) {
@@ -723,9 +636,7 @@ const updateShipment = async (req, res) => {
     }
 
     if (hasOwn(req.body, "weight")) {
-      const weight = validateOptionalNumber(
-        req.body.weight
-      );
+      const weight = validateOptionalNumber(req.body.weight);
 
       if (weight === null) {
         return res.status(400).json({
@@ -739,10 +650,9 @@ const updateShipment = async (req, res) => {
     }
 
     if (hasOwn(req.body, "productCount")) {
-      const productCount =
-        validateOptionalNumber(
-          req.body.productCount
-        );
+      const productCount = validateOptionalNumber(
+        req.body.productCount
+      );
 
       if (
         productCount === null ||
@@ -765,10 +675,9 @@ const updateShipment = async (req, res) => {
     }
 
     if (hasOwn(req.body, "bookingDate")) {
-      const bookingDate =
-        normalizeOptionalString(
-          req.body.bookingDate
-        );
+      const bookingDate = normalizeOptionalString(
+        req.body.bookingDate
+      );
 
       if (
         bookingDate !== null &&
@@ -785,10 +694,9 @@ const updateShipment = async (req, res) => {
     }
 
     if (hasOwn(req.body, "bookingTime")) {
-      const bookingTime =
-        normalizeOptionalString(
-          req.body.bookingTime
-        );
+      const bookingTime = normalizeOptionalString(
+        req.body.bookingTime
+      );
 
       if (
         bookingTime !== null &&
@@ -796,8 +704,7 @@ const updateShipment = async (req, res) => {
       ) {
         return res.status(400).json({
           success: false,
-          message:
-            "Booking time must be in HH:mm format.",
+          message: "Booking time must be in HH:mm format.",
         });
       }
 
@@ -811,10 +718,7 @@ const updateShipment = async (req, res) => {
 
       if (
         awdNumber &&
-        awdNumber ===
-          normalizeIdentifier(
-            shipment.trackingNumber
-          )
+        awdNumber === normalizeIdentifier(shipment.trackingNumber)
       ) {
         return res.status(400).json({
           success: false,
@@ -842,7 +746,6 @@ const updateShipment = async (req, res) => {
       }
     }
 
-    // Booking date/time edits do not create status-history entries.
     await shipment.save();
 
     return res.status(200).json({
@@ -882,13 +785,9 @@ const updateShipment = async (req, res) => {
 
 /* =========================================================
    EDIT EXISTING STATUS HISTORY ENTRY
-   PATCH /api/shipments/:trackingNumber/history/:historyId
 ========================================================= */
 
-const updateShipmentHistoryEntry = async (
-  req,
-  res
-) => {
+const updateShipmentHistoryEntry = async (req, res) => {
   try {
     const identifier = normalizeIdentifier(
       req.params.trackingNumber
@@ -920,8 +819,7 @@ const updateShipmentHistoryEntry = async (
     if (!Array.isArray(shipment.history)) {
       return res.status(404).json({
         success: false,
-        message:
-          "No shipment history is available.",
+        message: "No shipment history is available.",
       });
     }
 
@@ -973,23 +871,19 @@ const updateShipmentHistoryEntry = async (
       if (!value) {
         return res.status(400).json({
           success: false,
-          message:
-            "Event date and time are required.",
+          message: "Event date and time are required.",
         });
       }
 
       const timestamp =
-        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(
-          value
-        )
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)
           ? new Date(`${value}:00+05:30`)
           : new Date(value);
 
       if (Number.isNaN(timestamp.getTime())) {
         return res.status(400).json({
           success: false,
-          message:
-            "Invalid event date and time.",
+          message: "Invalid event date and time.",
         });
       }
 
@@ -1010,8 +904,7 @@ const updateShipmentHistoryEntry = async (
 
     if (
       latestEntry &&
-      String(latestEntry._id) ===
-        String(entry._id)
+      String(latestEntry._id) === String(entry._id)
     ) {
       shipment.status = entry.status;
       shipment.currentStatus = entry.status;
@@ -1031,10 +924,7 @@ const updateShipmentHistoryEntry = async (
       historyEntry: entry,
     });
   } catch (error) {
-    console.error(
-      "Edit shipment history entry error:",
-      error
-    );
+    console.error("Edit shipment history entry error:", error);
 
     if (
       error.name === "ValidationError" ||
@@ -1042,8 +932,7 @@ const updateShipmentHistoryEntry = async (
     ) {
       return res.status(400).json({
         success: false,
-        message:
-          "Invalid status-history information.",
+        message: "Invalid status-history information.",
         error: error.message,
       });
     }
@@ -1059,7 +948,6 @@ const updateShipmentHistoryEntry = async (
 
 /* =========================================================
    UPDATE SHIPMENT STATUS + OPTIONAL DOCUMENT
-   PATCH /api/shipments/:trackingNumber/status
 ========================================================= */
 
 const updateShipmentStatus = async (req, res) => {
@@ -1074,8 +962,7 @@ const updateShipmentStatus = async (req, res) => {
     const status = clean(req.body.status);
 
     const currentLocation = clean(
-      req.body.location ??
-        req.body.currentLocation
+      req.body.location ?? req.body.currentLocation
     );
 
     const remarks = clean(req.body.remarks);
@@ -1092,8 +979,7 @@ const updateShipmentStatus = async (req, res) => {
     if (!status) {
       return res.status(400).json({
         success: false,
-        message:
-          "Please select a shipment status.",
+        message: "Please select a shipment status.",
       });
     }
 
@@ -1106,16 +992,14 @@ const updateShipmentStatus = async (req, res) => {
     }
 
     const eventTimestamp =
-      eventDateTime &&
-      String(eventDateTime).trim()
+      eventDateTime && String(eventDateTime).trim()
         ? new Date(eventDateTime)
         : new Date();
 
     if (Number.isNaN(eventTimestamp.getTime())) {
       return res.status(400).json({
         success: false,
-        message:
-          "Invalid status event date/time.",
+        message: "Invalid status event date/time.",
       });
     }
 
@@ -1133,16 +1017,9 @@ const updateShipmentStatus = async (req, res) => {
       shipment.history = [];
     }
 
-    if (
-      !Array.isArray(shipment.supportingDocuments)
-    ) {
+    if (!Array.isArray(shipment.supportingDocuments)) {
       shipment.supportingDocuments = [];
     }
-
-    /*
-     * Keep the uploaded document ID so it can be
-     * connected to the exact history event below.
-     */
 
     let supportingDocumentId = null;
 
@@ -1162,37 +1039,21 @@ const updateShipmentStatus = async (req, res) => {
         shipment.trackingNumber
       );
 
-      uploadedProofId =
-        savedFile.fileId.toString();
+      uploadedProofId = savedFile.fileId.toString();
 
-      // Preserve existing proof-of-delivery field.
       shipment.proofOfDelivery = uploadedProofId;
-
-      /*
-       * Save document metadata in the shipment.
-       * Customer visibility is controlled by the admin.
-       */
 
       shipment.supportingDocuments.push({
         fileId: uploadedProofId,
-
         filename: savedFile.filename,
-
         originalName:
-          req.file.originalname ||
-          savedFile.filename,
-
+          req.file.originalname || savedFile.filename,
         contentType:
-          req.file.mimetype ||
-          "application/octet-stream",
-
+          req.file.mimetype || "application/octet-stream",
         size: Number(
-          req.file.size ||
-            req.file.buffer.length
+          req.file.size || req.file.buffer.length
         ),
-
         uploadedAt: new Date(),
-
         visibleToCustomer: isCustomerVisible(
           req.body.visibleToCustomer
         ),
@@ -1203,24 +1064,13 @@ const updateShipmentStatus = async (req, res) => {
           shipment.supportingDocuments.length - 1
         ];
 
-      supportingDocumentId =
-        savedDocument._id;
+      supportingDocumentId = savedDocument._id;
     }
 
-    // Update the shipment's current status.
     shipment.status = status;
     shipment.currentStatus = status;
     shipment.currentLocation = currentLocation;
     shipment.remarks = remarks;
-
-    /*
-     * Create the status-history event.
-     *
-     * IMPORTANT:
-     * supportingDocumentId links this event to the
-     * uploaded document. The model schema must define
-     * this field or Mongoose may discard it.
-     */
 
     shipment.history.push({
       status,
@@ -1231,26 +1081,19 @@ const updateShipmentStatus = async (req, res) => {
         supportingDocumentId || null,
     });
 
-    // Prevent the model hook from adding duplicate history.
     shipment.$locals.skipAutomaticHistory = true;
 
     await shipment.save();
-
     shipmentSaved = true;
 
     return res.status(200).json({
       success: true,
-      message:
-        "Shipment status updated successfully.",
+      message: "Shipment status updated successfully.",
       shipment,
     });
   } catch (error) {
-    console.error(
-      "Update shipment status error:",
-      error
-    );
+    console.error("Update shipment status error:", error);
 
-    // Remove the uploaded GridFS file if Mongo save failed.
     if (uploadedProofId && !shipmentSaved) {
       try {
         await deleteProof(uploadedProofId);
@@ -1276,16 +1119,14 @@ const updateShipmentStatus = async (req, res) => {
     ) {
       return res.status(400).json({
         success: false,
-        message:
-          "Invalid shipment status information.",
+        message: "Invalid shipment status information.",
         error: error.message,
       });
     }
 
     return res.status(500).json({
       success: false,
-      message:
-        "Failed to update shipment status.",
+      message: "Failed to update shipment status.",
       error: error.message,
     });
   }
@@ -1299,17 +1140,14 @@ const findCustomerVisibleDocument = (
   shipment,
   documentId
 ) => {
-  if (
-    !Array.isArray(shipment.supportingDocuments)
-  ) {
+  if (!Array.isArray(shipment.supportingDocuments)) {
     return null;
   }
 
   return (
     shipment.supportingDocuments.find(
       (document) =>
-        String(document._id) ===
-          String(documentId) &&
+        String(document._id) === String(documentId) &&
         document.visibleToCustomer === true
     ) || null
   );
@@ -1325,12 +1163,9 @@ const sendSupportingDocument = async (
   disposition
 ) => {
   try {
-    const { trackingNumber, documentId } =
-      req.params;
+    const { trackingNumber, documentId } = req.params;
 
-    if (
-      !mongoose.isValidObjectId(documentId)
-    ) {
+    if (!mongoose.isValidObjectId(documentId)) {
       return res.status(404).json({
         success: false,
         message: "Document not found.",
@@ -1338,9 +1173,7 @@ const sendSupportingDocument = async (
     }
 
     const shipment =
-      await findShipmentByIdentifier(
-        trackingNumber
-      );
+      await findShipmentByIdentifier(trackingNumber);
 
     if (!shipment) {
       return res.status(404).json({
@@ -1349,18 +1182,15 @@ const sendSupportingDocument = async (
       });
     }
 
-    const document =
-      findCustomerVisibleDocument(
-        shipment,
-        documentId
-      );
+    const document = findCustomerVisibleDocument(
+      shipment,
+      documentId
+    );
 
     if (
       !document ||
       !document.fileId ||
-      !mongoose.isValidObjectId(
-        String(document.fileId)
-      )
+      !mongoose.isValidObjectId(String(document.fileId))
     ) {
       return res.status(404).json({
         success: false,
@@ -1369,32 +1199,24 @@ const sendSupportingDocument = async (
     }
 
     const bucket = getProofBucket();
+    const fileId = new ObjectId(String(document.fileId));
 
-    const fileId = new ObjectId(
-      String(document.fileId)
-    );
-
-    const files = await bucket
-      .find({ _id: fileId })
-      .toArray();
+    const files = await bucket.find({ _id: fileId }).toArray();
 
     if (!files.length) {
       return res.status(404).json({
         success: false,
-        message:
-          "Document file is unavailable.",
+        message: "Document file is unavailable.",
       });
     }
 
     const safeFilename = String(
-      document.originalName ||
-        "shipment-document"
+      document.originalName || "shipment-document"
     ).replace(/[\r\n"]/g, "_");
 
     res.setHeader(
       "Content-Type",
-      document.contentType ||
-        "application/octet-stream"
+      document.contentType || "application/octet-stream"
     );
 
     res.setHeader(
@@ -1402,30 +1224,18 @@ const sendSupportingDocument = async (
       `${disposition}; filename="${safeFilename}"`
     );
 
-    res.setHeader(
-      "X-Content-Type-Options",
-      "nosniff"
-    );
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Cache-Control", "private, no-store");
 
-    res.setHeader(
-      "Cache-Control",
-      "private, no-store"
-    );
-
-    const downloadStream =
-      bucket.openDownloadStream(fileId);
+    const downloadStream = bucket.openDownloadStream(fileId);
 
     downloadStream.on("error", (error) => {
-      console.error(
-        "Supporting document stream error:",
-        error
-      );
+      console.error("Supporting document stream error:", error);
 
       if (!res.headersSent) {
         res.status(500).json({
           success: false,
-          message:
-            "Unable to retrieve document.",
+          message: "Unable to retrieve document.",
         });
       } else {
         res.destroy(error);
@@ -1434,46 +1244,25 @@ const sendSupportingDocument = async (
 
     downloadStream.pipe(res);
   } catch (error) {
-    console.error(
-      "Supporting document error:",
-      error
-    );
+    console.error("Supporting document error:", error);
 
     if (!res.headersSent) {
       res.status(500).json({
         success: false,
-        message:
-          "Unable to retrieve document.",
+        message: "Unable to retrieve document.",
       });
     }
   }
 };
 
-/* =========================================================
-   VIEW SUPPORTING DOCUMENT
-========================================================= */
-
 const viewSupportingDocument = (req, res) =>
-  sendSupportingDocument(
-    req,
-    res,
-    "inline"
-  );
-
-/* =========================================================
-   DOWNLOAD SUPPORTING DOCUMENT
-========================================================= */
+  sendSupportingDocument(req, res, "inline");
 
 const downloadSupportingDocument = (req, res) =>
-  sendSupportingDocument(
-    req,
-    res,
-    "attachment"
-  );
+  sendSupportingDocument(req, res, "attachment");
 
 /* =========================================================
    DELETE SHIPMENT
-   DELETE /api/shipments/:trackingNumber
 ========================================================= */
 
 const deleteShipment = async (req, res) => {
@@ -1495,12 +1284,10 @@ const deleteShipment = async (req, res) => {
     if (!shipment) {
       return res.status(404).json({
         success: false,
-        message:
-          `Shipment ${identifier} was not found.`,
+        message: `Shipment ${identifier} was not found.`,
       });
     }
 
-    // Collect all related GridFS file IDs.
     const fileIds = new Set();
 
     if (
@@ -1509,26 +1296,18 @@ const deleteShipment = async (req, res) => {
         String(shipment.proofOfDelivery)
       )
     ) {
-      fileIds.add(
-        String(shipment.proofOfDelivery)
-      );
+      fileIds.add(String(shipment.proofOfDelivery));
     }
 
-    for (
-      const document of
-      shipment.supportingDocuments || []
-    ) {
+    for (const document of shipment.supportingDocuments || []) {
       if (
         document.fileId &&
-        mongoose.isValidObjectId(
-          String(document.fileId)
-        )
+        mongoose.isValidObjectId(String(document.fileId))
       ) {
         fileIds.add(String(document.fileId));
       }
     }
 
-    // Delete associated files from GridFS.
     for (const fileId of fileIds) {
       try {
         await deleteProof(fileId);
@@ -1540,9 +1319,7 @@ const deleteShipment = async (req, res) => {
       }
     }
 
-    await Shipment.deleteOne({
-      _id: shipment._id,
-    });
+    await Shipment.deleteOne({ _id: shipment._id });
 
     return res.status(200).json({
       success: true,
@@ -1560,16 +1337,8 @@ const deleteShipment = async (req, res) => {
   }
 };
 
-
 /* =========================================================
    DELETE ONE EXISTING STATUS HISTORY ENTRY
-   DELETE /api/shipments/:trackingNumber/history/:historyId
-
-   IMPORTANT:
-   - Deletes only the selected history entry.
-   - Does not delete the shipment.
-   - Recalculates current status and location.
-   - Uses the existing admin authentication middleware.
 ========================================================= */
 
 const deleteShipmentHistoryEntry = async (req, res) => {
@@ -1580,14 +1349,19 @@ const deleteShipmentHistoryEntry = async (req, res) => {
 
     const { historyId } = req.params;
 
-    if (!identifier || !mongoose.isValidObjectId(historyId)) {
+    if (
+      !identifier ||
+      !mongoose.isValidObjectId(historyId)
+    ) {
       return res.status(400).json({
         success: false,
-        message: "Valid tracking/AWD number and history ID are required.",
+        message:
+          "Valid tracking/AWD number and history ID are required.",
       });
     }
 
-    const shipment = await findShipmentByIdentifier(identifier);
+    const shipment =
+      await findShipmentByIdentifier(identifier);
 
     if (!shipment) {
       return res.status(404).json({
@@ -1603,25 +1377,20 @@ const deleteShipmentHistoryEntry = async (req, res) => {
       });
     }
 
-    // Find the exact history entry.
     const entry = shipment.history.id(historyId);
 
     if (!entry) {
       return res.status(404).json({
         success: false,
-        message: "Selected shipment history entry was not found.",
+        message:
+          "Selected shipment history entry was not found.",
       });
     }
 
-    // Remember the ID before removing the entry.
     const deletedEntryId = String(entry._id);
 
-    // Remove only this history entry.
-    shipment.history.pull({
-      _id: historyId,
-    });
+    shipment.history.pull({ _id: historyId });
 
-    // Find the latest remaining history event.
     const remainingHistory = [...shipment.history].sort(
       (a, b) =>
         new Date(b.timestamp || 0).getTime() -
@@ -1630,34 +1399,29 @@ const deleteShipmentHistoryEntry = async (req, res) => {
 
     const latestEntry = remainingHistory[0] || null;
 
-    // Recalculate the current shipment status.
     if (latestEntry) {
-      shipment.status = latestEntry.status || "Shipment Booked";
-
+      shipment.status =
+        latestEntry.status || "Shipment Booked";
       shipment.currentStatus =
         latestEntry.status || "Shipment Booked";
-
       shipment.currentLocation =
         latestEntry.location || "";
-
-      shipment.remarks =
-        latestEntry.remarks || "";
+      shipment.remarks = latestEntry.remarks || "";
     } else {
-      // Fallback when no history entries remain.
       shipment.status = "Shipment Booked";
       shipment.currentStatus = "Shipment Booked";
       shipment.currentLocation = "";
       shipment.remarks = "";
     }
 
-    // Prevent automatic history creation during this save.
     shipment.$locals.skipAutomaticHistory = true;
 
     await shipment.save();
 
     return res.status(200).json({
       success: true,
-      message: "Shipment history entry deleted successfully.",
+      message:
+        "Shipment history entry deleted successfully.",
       deletedHistoryId: deletedEntryId,
       currentStatus: shipment.currentStatus,
       currentLocation: shipment.currentLocation,
@@ -1683,14 +1447,15 @@ const deleteShipmentHistoryEntry = async (req, res) => {
 
     return res.status(500).json({
       success: false,
-      message: "Failed to delete shipment history entry.",
+      message:
+        "Failed to delete shipment history entry.",
       error: error.message,
     });
   }
 };
 
 /* =========================================================
-   DOWNLOAD SHIPPING LABEL
+   DOWNLOAD / VIEW MANUAL SHIPPING LABEL
    GET /api/shipments/:trackingNumber/label
 ========================================================= */
 
@@ -1717,31 +1482,36 @@ const getShippingLabel = async (req, res) => {
       });
     }
 
-    return await generateShippingLabel(
-      shipment,
-      res
+    const safeTrackingNumber = String(
+      shipment.trackingNumber || identifier
+    ).replace(/[^a-zA-Z0-9_-]/g, "_");
+
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="SpeedExpress-Label-${safeTrackingNumber}.pdf"`
     );
+    res.setHeader("Cache-Control", "private, no-store");
+
+    return await generateShippingLabel(shipment, res);
   } catch (error) {
-    console.error(
-      "Generate shipping label error:",
-      error
-    );
+    console.error("Generate shipping label error:", error);
 
     if (!res.headersSent) {
       return res.status(500).json({
         success: false,
-        message:
-          "Failed to generate shipping label.",
+        message: "Failed to generate shipping label.",
         error: error.message,
       });
     }
+
+    res.destroy(error);
   }
 };
 
 /* =========================================================
    EXPORT CONTROLLERS
 ========================================================= */
-
 
 module.exports = {
   createShipment,

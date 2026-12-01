@@ -1,111 +1,38 @@
-﻿
-/* ============================================================
-   SPEED EXPRESS - EKART CONTROLLER
-   File: backend/controllers/ekartController.js
-
-   FEATURES:
-   1. Create Ekart Shipment
-   2. Track Ekart Shipment
-   3. Cancel Ekart Shipment
-   4. Get Ekart Shipping Label
-
-   IMPORTANT:
-   - Existing Speed Express shipment data is preserved.
-   - Ekart tracking IDs are stored in MongoDB.
-   - Public Speed Express tracking numbers are not used
-     as fake Ekart tracking IDs.
-   - Shipment history is handled by the Shipment model.
-============================================================ */
-
-const mongoose = require("mongoose");
+﻿const mongoose = require("mongoose");
 
 const Shipment = require("../models/Shipment");
-
 const ekartService = require("../services/ekartService");
 const { ekartConfig } = require("../config/ekart");
-
 
 /* ============================================================
    1. HELPER FUNCTIONS
 ============================================================ */
 
-
-/* ------------------------------------------------------------
-   Check MongoDB ObjectId
------------------------------------------------------------- */
-
-const isValidObjectId = (id) => {
-  return (
-    typeof id === "string" &&
-    mongoose.Types.ObjectId.isValid(id)
-  );
-};
-
-
-/* ------------------------------------------------------------
-   Find Shipment
------------------------------------------------------------- */
+const isValidObjectId = (id) =>
+  typeof id === "string" &&
+  mongoose.Types.ObjectId.isValid(id);
 
 const findShipment = async (id) => {
-  if (!isValidObjectId(id)) {
-    return null;
-  }
-
+  if (!isValidObjectId(id)) return null;
   return Shipment.findById(id);
 };
 
+const getEkartIdentifier = (shipment) =>
+  shipment?.ekart?.trackingId ||
+  shipment?.ekart?.waybill ||
+  null;
 
-/* ------------------------------------------------------------
-   Get Ekart Tracking Identifier
+const getEkartWaybill = (shipment) =>
+  shipment?.ekart?.waybill || null;
 
-   Priority:
-   1. Ekart tracking ID
-   2. Ekart waybill
-
-   Never use Speed Express tracking number as an
-   Ekart identifier unless Ekart actually returned it.
------------------------------------------------------------- */
-
-const getEkartIdentifier = (shipment) => {
-  return (
-    shipment?.ekart?.trackingId ||
-    shipment?.ekart?.waybill ||
-    null
-  );
-};
-
-
-/* ------------------------------------------------------------
-   Get Ekart Waybill
------------------------------------------------------------- */
-
-const getEkartWaybill = (shipment) => {
-  return shipment?.ekart?.waybill || null;
-};
-
-
-/* ------------------------------------------------------------
-   Get Error Message
------------------------------------------------------------- */
-
-const getErrorMessage = (error, fallback) => {
-  return (
-    error?.response?.data?.message ||
-    error?.response?.data?.error ||
-    error?.message ||
-    fallback
-  );
-};
-
-
-/* ------------------------------------------------------------
-   Extract Ekart Response Status
------------------------------------------------------------- */
+const getErrorMessage = (error, fallback) =>
+  error?.response?.data?.message ||
+  error?.response?.data?.error ||
+  error?.message ||
+  fallback;
 
 const getResponseStatus = (result) => {
-  if (!result || typeof result !== "object") {
-    return "";
-  }
+  if (!result || typeof result !== "object") return "";
 
   return String(
     result.status ??
@@ -116,16 +43,6 @@ const getResponseStatus = (result) => {
     .trim()
     .toLowerCase();
 };
-
-
-/* ------------------------------------------------------------
-   Check Ekart API Rejection
-
-   An HTTP 200 response does not always mean the
-   shipment was successfully created.
-
-   Check explicit rejection indicators.
------------------------------------------------------------- */
 
 const isEkartRejected = (result) => {
   if (
@@ -143,36 +60,18 @@ const isEkartRejected = (result) => {
     return true;
   }
 
-  const status = getResponseStatus(result);
-
-  const rejectedStatuses = [
+  return [
     "error",
     "failed",
     "failure",
     "rejected",
-  ];
-
-  return rejectedStatuses.includes(status);
+  ].includes(getResponseStatus(result));
 };
 
+const validateEkartResponse = (result) =>
+  !isEkartRejected(result);
 
-/* ------------------------------------------------------------
-   Validate Ekart Response
------------------------------------------------------------- */
-
-const validateEkartResponse = (result) => {
-  return !isEkartRejected(result);
-};
-
-
-/* ------------------------------------------------------------
-   Validate Numeric Value
------------------------------------------------------------- */
-
-const isValidNumber = (
-  value,
-  minimum = 0
-) => {
+const isValidNumber = (value, minimum = 0) => {
   if (
     value === undefined ||
     value === null ||
@@ -183,19 +82,8 @@ const isValidNumber = (
 
   const number = Number(value);
 
-  return (
-    Number.isFinite(number) &&
-    number >= minimum
-  );
+  return Number.isFinite(number) && number >= minimum;
 };
-
-
-/* ------------------------------------------------------------
-   Validate Ekart Location
-
-   Required fields from the documented locationV1 format:
-   address, country, name, phone, pin
------------------------------------------------------------- */
 
 const isValidLocation = (location) => {
   if (
@@ -225,18 +113,9 @@ const isValidLocation = (location) => {
   });
 };
 
-
-/* ------------------------------------------------------------
-   Validate Ekart Shipment Payload
-
-   These checks validate essential fields.
-   Ekart may require additional fields depending on
-   shipment type, account configuration and API schema.
------------------------------------------------------------- */
-
-/* ------------------------------------------------------------
-   Build Fixed Speed Express Warehouse Pickup Location
------------------------------------------------------------- */
+/* ============================================================
+   2. EKART PAYLOAD VALIDATION
+============================================================ */
 
 const buildEkartPickupLocation = () => {
   const pickup = ekartConfig.pickup || {};
@@ -246,7 +125,9 @@ const buildEkartPickupLocation = () => {
     pickup.city,
     pickup.state,
     pickup.pin,
-  ].filter((value) => String(value || "").trim() !== "");
+  ].filter(
+    (value) => String(value || "").trim() !== ""
+  );
 
   return {
     address: addressParts.join(", "),
@@ -256,7 +137,6 @@ const buildEkartPickupLocation = () => {
     pin: pickup.pin || "",
   };
 };
-
 
 const validateEkartPayload = (payload) => {
   if (
@@ -303,9 +183,6 @@ const validateEkartPayload = (payload) => {
     );
   }
 
-
-  // Payment mode validation
-
   const allowedPaymentModes = [
     "COD",
     "Prepaid",
@@ -318,46 +195,28 @@ const validateEkartPayload = (payload) => {
     )
   ) {
     return (
-      "Invalid payment_mode. " +
-      "Use COD, Prepaid or Pickup."
+      "Invalid payment_mode. Use COD, Prepaid or Pickup."
     );
   }
-
-
-  // Service validation
 
   const allowedServices = [
     "SURFACE",
     "EXPRESS",
   ];
 
-  if (
-    !allowedServices.includes(payload.service)
-  ) {
+  if (!allowedServices.includes(payload.service)) {
     return (
-      "Invalid service. " +
-      "Use SURFACE or EXPRESS."
+      "Invalid service. Use SURFACE or EXPRESS."
     );
   }
-
-
-  // Weight validation: grams
 
   if (!isValidNumber(payload.weight, 1)) {
     return "Shipment weight must be at least 1 gram.";
   }
 
-
-  // Total amount validation
-
-  if (
-    !isValidNumber(payload.total_amount, 1)
-  ) {
+  if (!isValidNumber(payload.total_amount, 1)) {
     return "Shipment total_amount must be at least 1.";
   }
-
-
-  // Tax amount validation
 
   if (
     payload.tax_value !== undefined &&
@@ -366,9 +225,6 @@ const validateEkartPayload = (payload) => {
     return "Invalid tax_value.";
   }
 
-
-  // COD amount validation
-
   if (
     payload.cod_amount !== undefined &&
     (
@@ -376,11 +232,10 @@ const validateEkartPayload = (payload) => {
       Number(payload.cod_amount) > 49999
     )
   ) {
-    return "Invalid cod_amount. It must be between 0 and 49999.";
+    return (
+      "Invalid cod_amount. It must be between 0 and 49999."
+    );
   }
-
-
-  // Quantity validation
 
   if (
     payload.quantity !== undefined &&
@@ -388,9 +243,6 @@ const validateEkartPayload = (payload) => {
   ) {
     return "Shipment quantity must be at least 1.";
   }
-
-
-  // Dimensions validation
 
   const dimensions = [
     "length",
@@ -414,9 +266,6 @@ const validateEkartPayload = (payload) => {
       );
     }
   }
-
-
-  // Address validation
 
   if (!isValidLocation(payload.drop_location)) {
     return (
@@ -445,24 +294,15 @@ const validateEkartPayload = (payload) => {
   return null;
 };
 
+/* ============================================================
+   3. EKART RESPONSE HELPERS
+============================================================ */
 
-/* ------------------------------------------------------------
-   Get Ekart Tracking ID from Create Response
------------------------------------------------------------- */
-
-const getEkartTrackingId = (result) => {
-  return (
-    result?.tracking_id ||
-    result?.data?.tracking_id ||
-    result?.data?.id ||
-    null
-  );
-};
-
-
-/* ------------------------------------------------------------
-   Get Ekart Waybill from Create Response
------------------------------------------------------------- */
+const getEkartTrackingId = (result) =>
+  result?.tracking_id ||
+  result?.data?.tracking_id ||
+  result?.data?.id ||
+  null;
 
 const getEkartWaybillFromResponse = (result) => {
   const barcodes =
@@ -470,58 +310,159 @@ const getEkartWaybillFromResponse = (result) => {
     result?.data?.barcodes ||
     [];
 
-  if (!Array.isArray(barcodes)) {
-    return null;
-  }
+  if (!Array.isArray(barcodes)) return null;
 
   return barcodes[0]?.wbn
     ? String(barcodes[0].wbn)
     : null;
 };
 
-
-/* ------------------------------------------------------------
-   Check Explicit Cancellation Confirmation
-
-   Do not treat generic "success" as proof of final
-   cancellation unless Ekart's response explicitly
-   confirms the cancellation.
------------------------------------------------------------- */
-
 const isCancellationConfirmed = (result) => {
   const status = getResponseStatus(result);
 
-  const confirmedStatuses = [
+  return [
     "cancelled",
     "canceled",
     "successfully cancelled",
     "successfully canceled",
-  ];
-
-  return confirmedStatuses.includes(status);
+  ].includes(status);
 };
-
-
-/* ------------------------------------------------------------
-   Safely Save Shipment
-
-   Uses the existing Shipment model save hooks.
------------------------------------------------------------- */
 
 const saveShipment = async (shipment) => {
   await shipment.save();
-
   return shipment;
 };
 
+/* ============================================================
+   4. EKART LABEL PDF EXTRACTION
+
+   Supported response types:
+   - PDF Buffer
+   - PDF binary string
+   - Base64 PDF string
+   - Data URI containing Base64 PDF
+   - Common nested JSON Base64 properties
+
+   Does not treat ordinary JSON as a PDF.
+============================================================ */
+
+const isPdfBuffer = (buffer) => {
+  return (
+    Buffer.isBuffer(buffer) &&
+    buffer.length >= 5 &&
+    buffer.subarray(0, 5).toString("ascii") === "%PDF-"
+  );
+};
+
+const decodeBase64Pdf = (value) => {
+  if (typeof value !== "string") return null;
+
+  let base64 = value.trim();
+
+  if (!base64) return null;
+
+  if (base64.startsWith("data:")) {
+    const commaIndex = base64.indexOf(",");
+
+    if (commaIndex === -1) return null;
+
+    const header = base64.substring(0, commaIndex);
+
+    if (!/application\/pdf/i.test(header)) {
+      return null;
+    }
+
+    base64 = base64.substring(commaIndex + 1);
+  }
+
+  // Remove whitespace sometimes included in Base64 responses.
+  base64 = base64.replace(/\s/g, "");
+
+  // Reject strings that are not valid Base64.
+  if (
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(base64) ||
+    base64.length < 8
+  ) {
+    return null;
+  }
+
+  try {
+    const buffer = Buffer.from(base64, "base64");
+
+    return isPdfBuffer(buffer) ? buffer : null;
+  } catch {
+    return null;
+  }
+};
+
+const extractPdfFromValue = (value, depth = 0) => {
+  if (depth > 6 || value === null || value === undefined) {
+    return null;
+  }
+
+  // Raw Buffer response.
+  if (Buffer.isBuffer(value)) {
+    return isPdfBuffer(value) ? value : null;
+  }
+
+  // ArrayBuffer response.
+  if (value instanceof ArrayBuffer) {
+    const buffer = Buffer.from(value);
+    return isPdfBuffer(buffer) ? buffer : null;
+  }
+
+  // PDF binary string or Base64 string.
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+
+    if (trimmed.startsWith("%PDF-")) {
+      const buffer = Buffer.from(value, "binary");
+      return isPdfBuffer(buffer) ? buffer : null;
+    }
+
+    return decodeBase64Pdf(trimmed);
+  }
+
+  if (typeof value !== "object" || Array.isArray(value)) {
+    return null;
+  }
+
+  // Common Ekart response property names.
+  const possibleKeys = [
+    "pdf",
+    "label",
+    "label_pdf",
+    "pdf_file",
+    "pdf_data",
+    "pdf_base64",
+    "label_base64",
+    "base64",
+    "content",
+    "file",
+    "document",
+    "data",
+  ];
+
+  for (const key of possibleKeys) {
+    if (value[key] !== undefined) {
+      const found = extractPdfFromValue(
+        value[key],
+        depth + 1
+      );
+
+      if (found) return found;
+    }
+  }
+
+  return null;
+};
 
 /* ============================================================
-   2. CREATE EKART SHIPMENT
+   5. CREATE EKART SHIPMENT
 
-   METHOD:
    POST /api/ekart/create
 
-   REQUEST BODY:
+   Body:
    {
      "shipmentId": "MONGODB_SHIPMENT_ID",
      "ekartPayload": {}
@@ -535,11 +476,6 @@ exports.createEkartShipment = async (req, res) => {
       ekartPayload,
     } = req.body || {};
 
-
-    /* --------------------------------------------------------
-       Validate Request
-    -------------------------------------------------------- */
-
     if (!shipmentId || !ekartPayload) {
       return res.status(400).json({
         success: false,
@@ -548,32 +484,21 @@ exports.createEkartShipment = async (req, res) => {
       });
     }
 
-
     if (!isValidObjectId(shipmentId)) {
       return res.status(400).json({
         success: false,
         message: "Invalid shipment ID.",
       });
     }
-/* --------------------------------------------------------
-       Find Existing Speed Express Shipment
-    -------------------------------------------------------- */
 
-    const shipment =
-      await findShipment(shipmentId);
+    const shipment = await findShipment(shipmentId);
 
     if (!shipment) {
       return res.status(404).json({
         success: false,
-        message:
-          "Speed Express shipment not found.",
+        message: "Speed Express shipment not found.",
       });
     }
-
-
-    /* --------------------------------------------------------
-       Prevent Duplicate Ekart Booking
-    -------------------------------------------------------- */
 
     if (shipment.shippingProvider === "Ekart") {
       return res.status(409).json({
@@ -584,14 +509,8 @@ exports.createEkartShipment = async (req, res) => {
       });
     }
 
-
-    /* --------------------------------------------------------
-       Prevent Cancelled Shipment Booking
-    -------------------------------------------------------- */
-
     if (
-      shipment.currentStatus ===
-      "Shipment Cancelled"
+      shipment.currentStatus === "Shipment Cancelled"
     ) {
       return res.status(400).json({
         success: false,
@@ -600,22 +519,11 @@ exports.createEkartShipment = async (req, res) => {
       });
     }
 
-
-    /* --------------------------------------------------------
-       Build Trusted Ekart Payload
-
-       Always use the fixed Speed Express warehouse pickup.
-    -------------------------------------------------------- */
-
+    // Always use the configured Speed Express pickup address.
     const finalEkartPayload = {
       ...ekartPayload,
       pickup_location: buildEkartPickupLocation(),
     };
-
-
-    /* --------------------------------------------------------
-       Validate Final Ekart Payload
-    -------------------------------------------------------- */
 
     const payloadError =
       validateEkartPayload(finalEkartPayload);
@@ -626,11 +534,6 @@ exports.createEkartShipment = async (req, res) => {
         message: payloadError,
       });
     }
-
-    /* --------------------------------------------------------
-       Match Speed Express Tracking Number
-       with Ekart Order Number
-    -------------------------------------------------------- */
 
     if (
       shipment.trackingNumber &&
@@ -648,18 +551,10 @@ exports.createEkartShipment = async (req, res) => {
       });
     }
 
-
-    /* --------------------------------------------------------
-       Create Shipment with Ekart
-    -------------------------------------------------------- */
-
     const result =
-      await ekartService.createShipment(finalEkartPayload);
-
-
-    /* --------------------------------------------------------
-       Validate Ekart Response
-    -------------------------------------------------------- */
+      await ekartService.createShipment(
+        finalEkartPayload
+      );
 
     if (!validateEkartResponse(result)) {
       return res.status(502).json({
@@ -670,13 +565,7 @@ exports.createEkartShipment = async (req, res) => {
       });
     }
 
-
-    /* --------------------------------------------------------
-       Extract Ekart Tracking ID
-    -------------------------------------------------------- */
-
-    const trackingId =
-      getEkartTrackingId(result);
+    const trackingId = getEkartTrackingId(result);
 
     if (!trackingId) {
       return res.status(502).json({
@@ -687,29 +576,18 @@ exports.createEkartShipment = async (req, res) => {
       });
     }
 
-
-    /* --------------------------------------------------------
-       Extract Ekart Waybill
-    -------------------------------------------------------- */
-
     const waybill =
       getEkartWaybillFromResponse(result);
 
+    const barcodes =
+      result?.barcodes ||
+      result?.data?.barcodes ||
+      [];
+
     const barcode =
-      Array.isArray(
-        result?.barcodes ||
-        result?.data?.barcodes
-      )
-        ? (
-            result.barcodes ||
-            result.data.barcodes
-          )[0]
+      Array.isArray(barcodes)
+        ? barcodes[0]
         : null;
-
-
-    /* --------------------------------------------------------
-       Save Ekart Information in MongoDB
-    -------------------------------------------------------- */
 
     shipment.shippingProvider = "Ekart";
 
@@ -719,7 +597,6 @@ exports.createEkartShipment = async (req, res) => {
         {}),
 
       trackingId: String(trackingId),
-
       waybill: waybill,
 
       vendor:
@@ -741,24 +618,14 @@ exports.createEkartShipment = async (req, res) => {
           : null,
     };
 
-
     await saveShipment(shipment);
-
-
-    /* --------------------------------------------------------
-       Success Response
-    -------------------------------------------------------- */
 
     return res.status(200).json({
       success: true,
-      message:
-        "Ekart shipment created successfully.",
-
+      message: "Ekart shipment created successfully.",
       shipment,
-
       ekartResponse: result,
     });
-
   } catch (error) {
     console.error(
       "EKART CREATE SHIPMENT ERROR:",
@@ -769,7 +636,6 @@ exports.createEkartShipment = async (req, res) => {
       error.response?.status || 500
     ).json({
       success: false,
-
       message: getErrorMessage(
         error,
         "Unable to create Ekart shipment."
@@ -778,25 +644,17 @@ exports.createEkartShipment = async (req, res) => {
   }
 };
 
-
 /* ============================================================
-   3. TRACK EKART SHIPMENT
+   6. TRACK EKART SHIPMENT
 
-   METHOD:
    GET /api/ekart/track/:id
 
-   PARAMETER:
-   MongoDB Speed Express shipment ID
+   :id = MongoDB Speed Express shipment ID
 ============================================================ */
 
 exports.trackEkartShipment = async (req, res) => {
   try {
     const { id } = req.params;
-
-
-    /* --------------------------------------------------------
-       Validate Shipment ID
-    -------------------------------------------------------- */
 
     if (!isValidObjectId(id)) {
       return res.status(400).json({
@@ -805,42 +663,23 @@ exports.trackEkartShipment = async (req, res) => {
       });
     }
 
-
-    /* --------------------------------------------------------
-       Find Shipment
-    -------------------------------------------------------- */
-
-    const shipment =
-      await findShipment(id);
+    const shipment = await findShipment(id);
 
     if (!shipment) {
       return res.status(404).json({
         success: false,
-        message:
-          "Speed Express shipment not found.",
+        message: "Speed Express shipment not found.",
       });
     }
-
-
-    /* --------------------------------------------------------
-       Verify Shipping Provider
-    -------------------------------------------------------- */
 
     if (shipment.shippingProvider !== "Ekart") {
       return res.status(400).json({
         success: false,
-        message:
-          "This is not an Ekart shipment.",
+        message: "This is not an Ekart shipment.",
       });
     }
 
-
-    /* --------------------------------------------------------
-       Get Ekart Identifier
-    -------------------------------------------------------- */
-
-    const identifier =
-      getEkartIdentifier(shipment);
+    const identifier = getEkartIdentifier(shipment);
 
     if (!identifier) {
       return res.status(400).json({
@@ -850,34 +689,16 @@ exports.trackEkartShipment = async (req, res) => {
       });
     }
 
-
-    /* --------------------------------------------------------
-       Request Tracking Information
-    -------------------------------------------------------- */
-
     const result =
-      await ekartService.trackShipment(
-        identifier
-      );
-
-
-    /* --------------------------------------------------------
-       Validate Response
-    -------------------------------------------------------- */
+      await ekartService.trackShipment(identifier);
 
     if (!validateEkartResponse(result)) {
       return res.status(502).json({
         success: false,
-        message:
-          "Ekart tracking request failed.",
+        message: "Ekart tracking request failed.",
         data: result,
       });
     }
-
-
-    /* --------------------------------------------------------
-       Extract Raw Ekart Status
-    -------------------------------------------------------- */
 
     const rawStatus =
       result?.status ||
@@ -885,49 +706,26 @@ exports.trackEkartShipment = async (req, res) => {
       result?.data?.current_status ||
       null;
 
-
-    /* --------------------------------------------------------
-       Update Ekart Synchronization Information
-    -------------------------------------------------------- */
-
     if (!shipment.ekart) {
       shipment.ekart = {};
     }
 
-    shipment.ekart.lastSyncedAt =
-      new Date();
+    shipment.ekart.lastSyncedAt = new Date();
 
     if (rawStatus) {
-      shipment.ekart.rawStatus =
-        String(rawStatus);
+      shipment.ekart.rawStatus = String(rawStatus);
     }
 
-
-    /* --------------------------------------------------------
-       Save Shipment
-
-       Do not automatically change Speed Express
-       status until Ekart status mapping is confirmed.
-    -------------------------------------------------------- */
-
+    // Do not automatically map Ekart status to Speed Express status.
     await saveShipment(shipment);
-
-
-    /* --------------------------------------------------------
-       Return Tracking Information
-    -------------------------------------------------------- */
 
     return res.status(200).json({
       success: true,
-
       message:
         "Ekart tracking information retrieved successfully.",
-
       shipment,
-
       data: result,
     });
-
   } catch (error) {
     console.error(
       "EKART TRACKING ERROR:",
@@ -938,7 +736,6 @@ exports.trackEkartShipment = async (req, res) => {
       error.response?.status || 500
     ).json({
       success: false,
-
       message: getErrorMessage(
         error,
         "Unable to track Ekart shipment."
@@ -947,25 +744,17 @@ exports.trackEkartShipment = async (req, res) => {
   }
 };
 
-
 /* ============================================================
-   4. CANCEL EKART SHIPMENT
+   7. CANCEL EKART SHIPMENT
 
-   METHOD:
    DELETE /api/ekart/cancel/:id
 
-   PARAMETER:
-   MongoDB Speed Express shipment ID
+   :id = MongoDB Speed Express shipment ID
 ============================================================ */
 
 exports.cancelEkartShipment = async (req, res) => {
   try {
     const { id } = req.params;
-
-
-    /* --------------------------------------------------------
-       Validate Shipment ID
-    -------------------------------------------------------- */
 
     if (!isValidObjectId(id)) {
       return res.status(400).json({
@@ -974,58 +763,32 @@ exports.cancelEkartShipment = async (req, res) => {
       });
     }
 
-
-    /* --------------------------------------------------------
-       Find Shipment
-    -------------------------------------------------------- */
-
-    const shipment =
-      await findShipment(id);
+    const shipment = await findShipment(id);
 
     if (!shipment) {
       return res.status(404).json({
         success: false,
-        message:
-          "Speed Express shipment not found.",
+        message: "Speed Express shipment not found.",
       });
     }
-
-
-    /* --------------------------------------------------------
-       Verify Shipping Provider
-    -------------------------------------------------------- */
 
     if (shipment.shippingProvider !== "Ekart") {
       return res.status(400).json({
         success: false,
-        message:
-          "This is not an Ekart shipment.",
+        message: "This is not an Ekart shipment.",
       });
     }
 
-
-    /* --------------------------------------------------------
-       Prevent Duplicate Cancellation
-    -------------------------------------------------------- */
-
     if (
-      shipment.currentStatus ===
-      "Shipment Cancelled"
+      shipment.currentStatus === "Shipment Cancelled"
     ) {
       return res.status(409).json({
         success: false,
-        message:
-          "This shipment is already cancelled.",
+        message: "This shipment is already cancelled.",
       });
     }
 
-
-    /* --------------------------------------------------------
-       Get Ekart Identifier
-    -------------------------------------------------------- */
-
-    const identifier =
-      getEkartIdentifier(shipment);
+    const identifier = getEkartIdentifier(shipment);
 
     if (!identifier) {
       return res.status(400).json({
@@ -1035,86 +798,44 @@ exports.cancelEkartShipment = async (req, res) => {
       });
     }
 
-
-    /* --------------------------------------------------------
-       Send Cancellation Request to Ekart
-    -------------------------------------------------------- */
-
     const result =
-      await ekartService.cancelShipment(
-        identifier
-      );
-
-
-    /* --------------------------------------------------------
-       Validate Response
-    -------------------------------------------------------- */
+      await ekartService.cancelShipment(identifier);
 
     if (!validateEkartResponse(result)) {
       return res.status(502).json({
         success: false,
-        message:
-          "Ekart cancellation request failed.",
+        message: "Ekart cancellation request failed.",
         data: result,
       });
     }
 
-
-    /* --------------------------------------------------------
-       Check Cancellation Confirmation
-    -------------------------------------------------------- */
-
-    const confirmed =
-      isCancellationConfirmed(result);
-
-
-    /* --------------------------------------------------------
-       Update Local Shipment Only When Confirmed
-    -------------------------------------------------------- */
+    const confirmed = isCancellationConfirmed(result);
 
     if (confirmed) {
-      shipment.currentStatus =
-        "Shipment Cancelled";
+      shipment.currentStatus = "Shipment Cancelled";
+      shipment.status = "Shipment Cancelled";
 
       if (!shipment.ekart) {
         shipment.ekart = {};
       }
 
-      shipment.ekart.lastSyncedAt =
-        new Date();
-
+      shipment.ekart.lastSyncedAt = new Date();
       shipment.ekart.rawStatus =
-        getResponseStatus(result) ||
-        "cancelled";
+        getResponseStatus(result) || "cancelled";
 
-
-      // IMPORTANT:
-      // Do not manually push to shipment.history.
-      // Your Shipment model's pre-save hook should
-      // create the status history entry.
-
+      // The Shipment model save hook handles status history.
       await saveShipment(shipment);
     }
 
-
-    /* --------------------------------------------------------
-       Cancellation Response
-    -------------------------------------------------------- */
-
     return res.status(200).json({
       success: true,
-
       message: confirmed
         ? "Ekart shipment cancelled successfully."
         : "Ekart cancellation request submitted. Final confirmation is pending.",
-
       cancellationConfirmed: confirmed,
-
       data: result,
-
       shipment,
     });
-
   } catch (error) {
     console.error(
       "EKART CANCELLATION ERROR:",
@@ -1125,7 +846,6 @@ exports.cancelEkartShipment = async (req, res) => {
       error.response?.status || 500
     ).json({
       success: false,
-
       message: getErrorMessage(
         error,
         "Unable to cancel Ekart shipment."
@@ -1134,30 +854,20 @@ exports.cancelEkartShipment = async (req, res) => {
   }
 };
 
-
 /* ============================================================
-   5. GET EKART SHIPPING LABEL
+   8. GET EKART SHIPPING LABEL
 
-   METHOD:
    GET /api/ekart/label/:id
 
-   PARAMETER:
-   MongoDB Speed Express shipment ID
+   :id = MongoDB Speed Express shipment ID
 
-   CURRENT RESPONSE:
-   JSON
-
-   The actual label response depends on Ekart API.
+   Returns application/pdf only when an actual PDF
+   is present in the Ekart response.
 ============================================================ */
 
 exports.getEkartLabel = async (req, res) => {
   try {
     const { id } = req.params;
-
-
-    /* --------------------------------------------------------
-       Validate Shipment ID
-    -------------------------------------------------------- */
 
     if (!isValidObjectId(id)) {
       return res.status(400).json({
@@ -1166,123 +876,98 @@ exports.getEkartLabel = async (req, res) => {
       });
     }
 
-
-    /* --------------------------------------------------------
-       Find Shipment
-    -------------------------------------------------------- */
-
-    const shipment =
-      await findShipment(id);
+    const shipment = await findShipment(id);
 
     if (!shipment) {
       return res.status(404).json({
         success: false,
-        message:
-          "Speed Express shipment not found.",
+        message: "Speed Express shipment not found.",
       });
     }
-
-
-    /* --------------------------------------------------------
-       Verify Shipping Provider
-    -------------------------------------------------------- */
 
     if (shipment.shippingProvider !== "Ekart") {
       return res.status(400).json({
         success: false,
-        message:
-          "This is not an Ekart shipment.",
+        message: "This is not an Ekart shipment.",
       });
     }
 
-
-    /* --------------------------------------------------------
-       Get Ekart Waybill
-    -------------------------------------------------------- */
-
-    const waybill =
-      getEkartWaybill(shipment);
+    const waybill = getEkartWaybill(shipment);
 
     if (!waybill) {
       return res.status(400).json({
         success: false,
-        message:
-          "Ekart waybill is not available.",
+        message: "Ekart waybill is not available.",
       });
     }
 
-
-    /* --------------------------------------------------------
-       Request Ekart Label
-
-       Ekart documentation supports up to 100 IDs.
-       We request one shipment label here.
-    -------------------------------------------------------- */
-
     const result =
-      await ekartService.getShipmentLabel([
-        waybill,
-      ]);
-
-
-    /* --------------------------------------------------------
-       Validate Response
-    -------------------------------------------------------- */
+      await ekartService.getShipmentLabel([waybill]);
 
     if (
       result === undefined ||
       result === null ||
       (
         typeof result === "object" &&
+        !Buffer.isBuffer(result) &&
         !validateEkartResponse(result)
       )
     ) {
       return res.status(502).json({
         success: false,
-        message:
-          "Unable to retrieve the Ekart label.",
+        message: "Unable to retrieve the Ekart label.",
         data: result,
       });
     }
 
+    const pdfBuffer = extractPdfFromValue(result);
 
-    /* --------------------------------------------------------
-       Return Label Response
+    if (!pdfBuffer) {
+      // Do not return JSON with an application/pdf header.
+      // This lets the frontend display the real API response/error.
+      return res.status(502).json({
+        success: false,
+        message:
+          "Ekart responded, but the response did not contain a recognizable PDF file. Check the Ekart label response format.",
+        waybill,
+        data: result,
+      });
+    }
 
-       This controller currently returns JSON.
-       If Ekart returns a PDF buffer, update the
-       service and controller to send application/pdf.
-    -------------------------------------------------------- */
+    const safeWaybill = String(waybill).replace(
+      /[^a-zA-Z0-9_-]/g,
+      "_"
+    );
 
-    return res.status(200).json({
-      success: true,
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="Ekart-Label-${safeWaybill}.pdf"`
+    );
+    res.setHeader("Content-Length", pdfBuffer.length);
+    res.setHeader("Cache-Control", "private, no-store");
+    res.setHeader("X-Content-Type-Options", "nosniff");
 
-      message:
-        "Ekart label retrieved successfully.",
-
-      waybill,
-
-      data: result,
-    });
-
+    return res.status(200).end(pdfBuffer);
   } catch (error) {
     console.error(
       "EKART LABEL ERROR:",
       error.response?.data || error.message
     );
 
-    return res.status(
-      error.response?.status || 500
-    ).json({
-      success: false,
+    if (!res.headersSent) {
+      return res.status(
+        error.response?.status || 500
+      ).json({
+        success: false,
+        message: getErrorMessage(
+          error,
+          "Unable to retrieve the Ekart label."
+        ),
+        data: error.response?.data || null,
+      });
+    }
 
-      message: getErrorMessage(
-        error,
-        "Unable to retrieve Ekart label."
-      ),
-    });
+    res.destroy(error);
   }
 };
-
-
-

@@ -1,26 +1,14 @@
 
-/* ============================================================
-   SPEED EXPRESS - EKART ROUTES
-   File: backend/routes/ekartRoutes.js
-
-   FEATURES:
-   1. Create Ekart Shipment
-   2. Track Ekart Shipment
-   3. Cancel Ekart Shipment
-   4. Get Ekart Shipping Label
-
-   All routes require authentication.
-============================================================ */
-
 const express = require("express");
 
 const router = express.Router();
 
+// ============================================================
+// SPEED EXPRESS - EKART ROUTES
+// File: backend/routes/ekartRoutes.js
+// ============================================================
 
-/* ============================================================
-   IMPORT EKART CONTROLLERS
-============================================================ */
-
+// CONTROLLER
 const {
   createEkartShipment,
   trackEkartShipment,
@@ -28,18 +16,14 @@ const {
   getEkartLabel,
 } = require("../controllers/ekartController");
 
-
-/* ============================================================
-   AUTHENTICATION MIDDLEWARE
-============================================================ */
-
+// AUTHENTICATION
 const { protect } = require("../middleware/authMiddleware");
 
-
-/* ============================================================
-   CREATE EKART SHIPMENT
-   POST /api/ekart/create
-============================================================ */
+// ============================================================
+// 1. CREATE EKART SHIPMENT
+// POST /api/ekart/create
+// ADMIN ONLY
+// ============================================================
 
 router.post(
   "/create",
@@ -47,11 +31,11 @@ router.post(
   createEkartShipment
 );
 
-
-/* ============================================================
-   TRACK EKART SHIPMENT
-   GET /api/ekart/track/:id
-============================================================ */
+// ============================================================
+// 2. TRACK EKART SHIPMENT
+// GET /api/ekart/track/:id
+// ADMIN ONLY
+// ============================================================
 
 router.get(
   "/track/:id",
@@ -59,11 +43,11 @@ router.get(
   trackEkartShipment
 );
 
-
-/* ============================================================
-   CANCEL EKART SHIPMENT
-   DELETE /api/ekart/cancel/:id
-============================================================ */
+// ============================================================
+// 3. CANCEL EKART SHIPMENT
+// DELETE /api/ekart/cancel/:id
+// ADMIN ONLY
+// ============================================================
 
 router.delete(
   "/cancel/:id",
@@ -71,11 +55,11 @@ router.delete(
   cancelEkartShipment
 );
 
-
-/* ============================================================
-   GET EKART SHIPPING LABEL
-   GET /api/ekart/label/:id
-============================================================ */
+// ============================================================
+// 4. VIEW / DOWNLOAD EKART SHIPPING LABEL
+// GET /api/ekart/label/:id
+// ADMIN ONLY
+// ============================================================
 
 router.get(
   "/label/:id",
@@ -83,9 +67,8 @@ router.get(
   getEkartLabel
 );
 
-
-/* ============================================================
-   EXPORT ROUTER
-============================================================ */
+// ============================================================
+// EXPORT ROUTER
+// ============================================================
 
 module.exports = router;

@@ -21,7 +21,6 @@ const handleUploadError = uploadProof.handleUploadError;
 // ============================================================
 // 1. CREATE SHIPMENT
 // POST /api/shipments
-// ADMIN ONLY
 // ============================================================
 
 router.post(
@@ -33,7 +32,6 @@ router.post(
 // ============================================================
 // 2. GET ALL SHIPMENTS
 // GET /api/shipments
-// ADMIN ONLY
 // ============================================================
 
 router.get(
@@ -65,7 +63,7 @@ router.get(
 );
 
 // ============================================================
-// 5. VIEW / DOWNLOAD SHIPPING LABEL
+// 5. VIEW / DOWNLOAD MANUAL SHIPPING LABEL
 // GET /api/shipments/:trackingNumber/label
 // ADMIN ONLY
 // ============================================================
@@ -80,14 +78,6 @@ router.get(
 // 6. UPDATE SHIPMENT STATUS
 // PATCH /api/shipments/:trackingNumber/status
 // ADMIN ONLY
-//
-// FormData:
-// - status
-// - location
-// - remarks
-// - eventDateTime
-// - visibleToCustomer
-// - proofFile (OPTIONAL)
 // ============================================================
 
 router.patch(
@@ -102,16 +92,6 @@ router.patch(
 // 7. EDIT EXISTING SHIPMENT HISTORY ENTRY
 // PATCH /api/shipments/:trackingNumber/history/:historyId
 // ADMIN ONLY
-//
-// FormData:
-// - status
-// - location
-// - remarks
-// - eventDateTime
-// - visibleToCustomer
-// - proofFile (OPTIONAL)
-//
-// No file is required.
 // ============================================================
 
 router.patch(

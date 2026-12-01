@@ -2,7 +2,20 @@
 /* ============================================================
    SPEED EXPRESS - API SERVICE
    File: src/services/api.js
+
+   Supports:
+   - Authentication
+   - Backend health check
+   - Manual shipment booking
+   - Ekart shipment booking
+   - Shipment tracking and updates
+   - Shipment history management
+   - Supporting document upload/view/download
+   - Manual shipping labels
+   - Ekart shipping labels
+   - Shipment deletion
 ============================================================ */
+
 
 /* ============================================================
    API CONFIGURATION
@@ -20,117 +33,102 @@ export const API_URL = (
 
 const getLoginUser = () => {
   try {
-    const savedUser =
-      localStorage.getItem("speedExpressAdmin") ||
-      sessionStorage.getItem("speedExpressAdmin");
+    const savedUser = localStorage.getItem("speedExpressAdmin");
 
-    return savedUser ? JSON.parse(savedUser) : null;
+    if (!savedUser) return null;
+
+    return JSON.parse(savedUser);
   } catch (error) {
-    console.error("Unable to read login session:", error);
+    console.error("Unable to read login user:", error);
     return null;
   }
 };
 
 
-/* ============================================================
-   AUTHENTICATION TOKEN
-============================================================ */
-
 const getAuthToken = () => {
   const user = getLoginUser();
 
-  if (user?.token) return user.token;
-  if (user?.authToken) return user.authToken;
-
   return (
+    user?.token ||
+    user?.accessToken ||
+    user?.authToken ||
     localStorage.getItem("speedExpressToken") ||
-    sessionStorage.getItem("speedExpressToken") ||
-    null
+    localStorage.getItem("speedExpressToken") ||
+    ""
   );
 };
 
 
-/* ============================================================
-   AUTHENTICATION HEADERS
-============================================================ */
-
-const getAuthHeaders = (required = false) => {
+const getAuthHeaders = () => {
   const token = getAuthToken();
 
-  if (required && !token) {
-    throw new Error(
-      "Authentication token not found. Please log in again."
-    );
-  }
-
   return token
-    ? { Authorization: `Bearer ${token}` }
+    ? {
+        Authorization: `Bearer ${token}`,
+      }
     : {};
 };
 
 
 /* ============================================================
-   COMMON API REQUEST FUNCTION
+   RESPONSE PARSER
 ============================================================ */
 
-const fetchApi = async (
+const parseResponse = async (response) => {
+  const contentType = response.headers.get("content-type") || "";
+
+  if (response.status === 204) {
+    return null;
+  }
+
+  if (contentType.includes("application/json")) {
+    return response.json();
+  }
+
+  return response.text();
+};
+
+
+/* ============================================================
+   COMMON API REQUEST
+============================================================ */
+
+export const fetchApi = async (
   url,
   options = {},
   authRequired = false
 ) => {
-  const authHeaders = getAuthHeaders(authRequired);
-
   const headers = {
-    ...authHeaders,
+    Accept: "application/json",
+    ...(authRequired ? getAuthHeaders() : {}),
     ...(options.headers || {}),
   };
 
-  const isFormData =
-    typeof FormData !== "undefined" &&
-    options.body instanceof FormData;
+  const requestOptions = {
+    ...options,
+    headers,
+  };
 
-  if (isFormData) {
-    delete headers["Content-Type"];
-    delete headers["content-type"];
+  // Browser automatically sets multipart boundary for FormData.
+  if (requestOptions.body instanceof FormData) {
+    delete requestOptions.headers["Content-Type"];
   }
 
-  let response;
+  const response = await fetch(url, requestOptions);
 
-  try {
-    response = await fetch(url, {
-      ...options,
-      headers,
-    });
-  } catch (error) {
-    console.error("API connection error:", error);
-
-    throw new Error(
-      "Unable to connect to the Speed Express server. Please check your internet connection."
-    );
-  }
-
-  const contentType =
-    response.headers.get("content-type") || "";
-
-  let result;
-
-  if (contentType.includes("application/json")) {
-    result = await response.json().catch(() => null);
-  } else {
-    result = await response.text().catch(() => "");
-  }
+  const result = await parseResponse(response);
 
   if (!response.ok) {
-    const message =
+    const errorMessage =
       result?.message ||
       result?.error ||
-      (typeof result === "string" && result) ||
-      `Request failed with HTTP ${response.status}.`;
+      (typeof result === "string" ? result : "") ||
+      `Request failed with status ${response.status}`;
 
-    const error = new Error(message);
+    const error = new Error(errorMessage);
 
     error.status = response.status;
-    error.response = result;
+    error.data = result;
 
     throw error;
   }
@@ -140,54 +138,58 @@ const fetchApi = async (
 
 
 /* ============================================================
-   FILE REQUEST HELPER
+   COMMON PDF / FILE REQUEST
 ============================================================ */
 
-const fetchSupportingDocument = async (
-  url,
-  trackingNumber,
-  documentId
-) => {
-  if (!trackingNumber || !documentId) {
-    throw new Error(
-      "Tracking number and document ID are required."
-    );
-  }
+const fetchPdf = async (url, options = {}, authRequired = true) => {
+  const headers = {
+    Accept: "application/pdf",
+    ...(authRequired ? getAuthHeaders() : {}),
+    ...(options.headers || {}),
+  };
 
-  let response;
-
-  try {
-    response = await fetch(url, {
-      method: "GET",
-      headers: {
-        ...getAuthHeaders(false),
-        Accept: "*/*",
-      },
-    });
-  } catch (error) {
-    console.error(
-      "Supporting document request failed:",
-      error
-    );
-
-    throw new Error(
-      "Unable to connect to the server to retrieve the document."
-    );
-  }
+  const response = await fetch(url, {
+    ...options,
+    headers,
+  });
 
   if (!response.ok) {
-    const contentType =
-      response.headers.get("content-type") || "";
+    let message = `File request failed with status ${response.status}`;
 
+    try {
+      const errorData = await response.json();
+      message = errorData?.message || errorData?.error || message;
+    } catch {
+      // Keep the default error message.
+    }
+
+    const error = new Error(message);
+    error.status = response.status;
+
+    throw error;
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+
+  // Do not download JSON or HTML responses as PDF files.
+  if (
+    !contentType.includes("application/pdf") &&
+    !contentType.includes("application/octet-stream")
+  ) {
     let message =
-      `Unable to retrieve document (${response.status}).`;
+      "The server did not return a PDF file. Check the backend label endpoint.";
 
     if (contentType.includes("application/json")) {
-      const result = await response.json().catch(() => null);
-      message = result?.message || message;
-    } else {
-      const result = await response.text().catch(() => "");
-      if (result) message = result;
+      try {
+        const data = await response.json();
+
+        message =
+          data?.message ||
+          data?.error ||
+          message;
+      } catch {
+        // Keep default message.
+      }
     }
 
     throw new Error(message);
@@ -198,42 +200,92 @@ const fetchSupportingDocument = async (
 
 
 /* ============================================================
-   BACKEND HEALTH CHECK
-   GET /api/health
+   FILE DOWNLOAD HELPER
 ============================================================ */
 
-export const checkBackendHealth = async () => {
-  return fetchApi(`${API_URL}/health`);
+const saveBlob = (blob, filename = "speed-express-document.pdf") => {
+  if (!(blob instanceof Blob)) {
+    throw new Error("Invalid file received from server.");
+  }
+
+  const fileUrl = window.URL.createObjectURL(blob);
+
+  const link = document.createElement("a");
+
+  link.href = fileUrl;
+  link.download = filename;
+
+  document.body.appendChild(link);
+  link.click();
+
+  document.body.removeChild(link);
+
+  window.URL.revokeObjectURL(fileUrl);
 };
 
 
 /* ============================================================
-   CREATE SHIPMENT
-   POST /api/shipments
+   FILE VIEW HELPER
+============================================================ */
+
+const openBlob = (blob) => {
+  if (!(blob instanceof Blob)) {
+    throw new Error("Invalid file received from server.");
+  }
+
+  const fileUrl = window.URL.createObjectURL(blob);
+
+  const newWindow = window.open(fileUrl, "_blank");
+
+  if (!newWindow) {
+    window.URL.revokeObjectURL(fileUrl);
+
+    throw new Error(
+      "Your browser blocked the file preview. Please allow pop-ups."
+    );
+  }
+
+  // Keep the object URL alive while the new tab loads the document.
+  setTimeout(() => {
+    window.URL.revokeObjectURL(fileUrl);
+  }, 60000);
+
+  return newWindow;
+};
+
+
+/* ============================================================
+   BACKEND HEALTH CHECK
+============================================================ */
+
+export const checkBackendHealth = async () => {
+  return fetchApi(
+    `${API_URL}/health`,
+    {
+      method: "GET",
+    },
+    false
+  );
+};
+
+
+/* ============================================================
+   CREATE MANUAL SPEED EXPRESS SHIPMENT
 ============================================================ */
 
 export const createShipment = async (shipmentData) => {
-  let body = shipmentData;
-
-  const headers = {
-    Accept: "application/json",
-  };
-
-  if (
-    shipmentData &&
-    typeof shipmentData === "object" &&
-    !(shipmentData instanceof FormData)
-  ) {
-    headers["Content-Type"] = "application/json";
-    body = JSON.stringify(shipmentData);
+  if (!shipmentData || typeof shipmentData !== "object") {
+    throw new Error("Valid shipment information is required.");
   }
 
   return fetchApi(
     `${API_URL}/shipments`,
     {
       method: "POST",
-      headers,
-      body,
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(shipmentData),
     },
     true
   );
@@ -242,7 +294,6 @@ export const createShipment = async (shipmentData) => {
 
 /* ============================================================
    GET ALL SHIPMENTS
-   GET /api/shipments
 ============================================================ */
 
 export const getAllShipments = async () => {
@@ -250,9 +301,6 @@ export const getAllShipments = async () => {
     `${API_URL}/shipments`,
     {
       method: "GET",
-      headers: {
-        Accept: "application/json",
-      },
     },
     true
   );
@@ -260,138 +308,47 @@ export const getAllShipments = async () => {
 
 
 /* ============================================================
-   GET ONE SHIPMENT
-   GET /api/shipments/:identifier
-   PUBLIC TRACKING
+   TRACK SHIPMENT
+   Public tracking by tracking number or AWD number.
 ============================================================ */
 
-export const trackShipment = async (identifier) => {
-  if (!identifier || !String(identifier).trim()) {
-    throw new Error(
-      "Please enter a tracking number or AWD number."
-    );
-  }
-
-  return fetchApi(
-    `${API_URL}/shipments/${encodeURIComponent(
-      String(identifier).trim()
-    )}`,
-    {
-      method: "GET",
-      headers: {
-        Accept: "application/json",
-      },
-    }
-  );
-};
-
-
-/* ============================================================
-   UPDATE SHIPMENT DETAILS
-   PATCH /api/shipments/:identifier
-============================================================ */
-
-export const updateShipment = async (
-  identifier,
-  shipmentData
-) => {
-  if (!identifier) {
-    throw new Error("Shipment identifier is required.");
-  }
-
-  let body = shipmentData;
-
-  const headers = {
-    Accept: "application/json",
-  };
-
-  if (
-    shipmentData &&
-    typeof shipmentData === "object" &&
-    !(shipmentData instanceof FormData)
-  ) {
-    headers["Content-Type"] = "application/json";
-    body = JSON.stringify(shipmentData);
-  }
-
-  return fetchApi(
-    `${API_URL}/shipments/${encodeURIComponent(identifier)}`,
-    {
-      method: "PATCH",
-      headers,
-      body,
-    },
-    true
-  );
-};
-
-
-/* ============================================================
-   UPDATE EXISTING SHIPMENT HISTORY ENTRY
-   PATCH /api/shipments/:trackingNumber/history/:historyId
-
-   IMPORTANT:
-   - Uses admin authentication.
-   - Updates an existing history entry.
-   - Does not create a duplicate status event.
-============================================================ */
-
-export const updateShipmentHistoryEntry = async (
-  trackingNumber,
-  historyId,
-  updateData
-) => {
-  if (!trackingNumber || !String(trackingNumber).trim()) {
+export const trackShipment = async (trackingNumber) => {
+  if (!trackingNumber) {
     throw new Error("Tracking number is required.");
   }
 
-  if (!historyId || !String(historyId).trim()) {
-    throw new Error("History entry ID is required.");
-  }
+  return fetchApi(
+    `${API_URL}/shipments/${encodeURIComponent(
+      trackingNumber.trim()
+    )}`,
+    {
+      method: "GET",
+    },
+    false
+  );
+};
 
-  if (
-    !updateData ||
-    typeof updateData !== "object" ||
-    Array.isArray(updateData)
-  ) {
-    throw new Error("Valid history update data is required.");
-  }
 
-  const payload = {};
+/* ============================================================
+   UPDATE SHIPMENT
+============================================================ */
 
-  if (updateData.status !== undefined) {
-    payload.status = String(updateData.status).trim();
-  }
-
-  if (updateData.location !== undefined) {
-    payload.location = String(updateData.location).trim();
-  }
-
-  if (updateData.remarks !== undefined) {
-    payload.remarks = String(updateData.remarks).trim();
-  }
-
-  if (updateData.timestamp !== undefined) {
-    payload.timestamp = updateData.timestamp;
-  }
-
-  if (updateData.eventDateTime !== undefined) {
-    payload.eventDateTime = updateData.eventDateTime;
+export const updateShipment = async (
+  trackingNumber,
+  shipmentData
+) => {
+  if (!trackingNumber) {
+    throw new Error("Tracking number is required.");
   }
 
   return fetchApi(
-    `${API_URL}/shipments/${encodeURIComponent(
-      String(trackingNumber).trim()
-    )}/history/${encodeURIComponent(
-      String(historyId).trim()
-    )}`,
+    `${API_URL}/shipments/${encodeURIComponent(trackingNumber)}`,
     {
       method: "PATCH",
       headers: {
-        Accept: "application/json",
         "Content-Type": "application/json",
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(shipmentData),
     },
     true
   );
@@ -400,104 +357,39 @@ export const updateShipmentHistoryEntry = async (
 
 /* ============================================================
    UPDATE SHIPMENT STATUS
-   PATCH /api/shipments/:trackingNumber/status
+   Supports optional proof-file upload.
 ============================================================ */
 
 export const updateShipmentStatus = async (
-  identifier,
-  statusOrData,
+  trackingNumber,
+  status,
   location = "",
   remarks = "",
-  proofFile = null,
-  eventDateTime = ""
+  eventDateTime = "",
+  proofFile = null
 ) => {
-  if (!identifier || !String(identifier).trim()) {
+  if (!trackingNumber) {
     throw new Error("Tracking number is required.");
   }
 
-  let statusData = {};
-
-  if (
-    statusOrData &&
-    typeof statusOrData === "object" &&
-    !(statusOrData instanceof FormData)
-  ) {
-    statusData = statusOrData;
-  } else {
-    statusData = {
-      status: statusOrData,
-      location,
-      remarks,
-      proofFile,
-      eventDateTime,
-      visibleToCustomer: false,
-    };
-  }
-
-  const finalStatus = String(
-    statusData.status || ""
-  ).trim();
-
-  const finalLocation = String(
-    statusData.location ||
-    statusData.currentLocation ||
-    ""
-  ).trim();
-
-  const finalRemarks = String(
-    statusData.remarks || ""
-  ).trim();
-
-  const finalProofFile =
-    statusData.proofFile || null;
-
-  const finalEventDateTime =
-    statusData.eventDateTime || "";
-
-  const finalVisibleToCustomer =
-    statusData.visibleToCustomer === true ||
-    String(statusData.visibleToCustomer).toLowerCase() === "true";
-
-  if (!finalStatus) {
+  if (!status) {
     throw new Error("Shipment status is required.");
-  }
-
-  if (!finalLocation) {
-    throw new Error(
-      "Please enter the current shipment location."
-    );
-  }
-
-  if (
-    finalProofFile &&
-    typeof File !== "undefined" &&
-    !(finalProofFile instanceof File)
-  ) {
-    throw new Error("Please select a valid document file.");
   }
 
   const formData = new FormData();
 
-  formData.append("status", finalStatus);
-  formData.append("location", finalLocation);
-  formData.append("remarks", finalRemarks);
+  formData.append("status", status);
+  formData.append("location", location);
+  formData.append("remarks", remarks);
+  formData.append("eventDateTime", eventDateTime);
 
-  if (finalEventDateTime) {
-    formData.append("eventDateTime", finalEventDateTime);
-  }
-
-  if (finalProofFile) {
-    formData.append("proofFile", finalProofFile);
-
-    formData.append(
-      "visibleToCustomer",
-      String(finalVisibleToCustomer)
-    );
+  if (proofFile) {
+    formData.append("proofFile", proofFile);
   }
 
   return fetchApi(
     `${API_URL}/shipments/${encodeURIComponent(
-      String(identifier).trim()
+      trackingNumber
     )}/status`,
     {
       method: "PATCH",
@@ -509,72 +401,80 @@ export const updateShipmentStatus = async (
 
 
 /* ============================================================
-   SUPPORTING DOCUMENT VIEW URL
+   UPDATE SHIPMENT HISTORY ENTRY
 ============================================================ */
 
-export const getSupportingDocumentViewUrl = (
+export const updateShipmentHistoryEntry = async (
   trackingNumber,
-  documentId
+  historyId,
+  historyData = {},
+  proofFile = null
 ) => {
-  if (!trackingNumber || !documentId) {
+  if (!trackingNumber || !historyId) {
     throw new Error(
-      "Tracking number and document ID are required."
+      "Tracking number and history ID are required."
     );
   }
 
-  return (
-    `${API_URL}/shipments/` +
-    `${encodeURIComponent(trackingNumber)}/documents/` +
-    `${encodeURIComponent(documentId)}/view`
+  const formData = new FormData();
+
+  Object.entries(historyData).forEach(([key, value]) => {
+    if (value !== undefined && value !== null) {
+      formData.append(key, value);
+    }
+  });
+
+  if (proofFile) {
+    formData.append("proofFile", proofFile);
+  }
+
+  return fetchApi(
+    `${API_URL}/shipments/${encodeURIComponent(
+      trackingNumber
+    )}/history/${encodeURIComponent(historyId)}`,
+    {
+      method: "PATCH",
+      body: formData,
+    },
+    true
   );
 };
 
 
 /* ============================================================
-   DELETE ONE SHIPMENT HISTORY ENTRY
-   DELETE /api/shipments/:trackingNumber/history/:historyId
-
-   IMPORTANT:
-   - Requires admin authentication.
-   - Deletes only one selected history entry.
-   - Does not delete the entire shipment.
+   DELETE SHIPMENT HISTORY ENTRY
 ============================================================ */
 
 export const deleteShipmentHistoryEntry = async (
   trackingNumber,
   historyId
 ) => {
-  if (!trackingNumber || !String(trackingNumber).trim()) {
-    throw new Error("Tracking number is required.");
-  }
-
-  if (!historyId || !String(historyId).trim()) {
-    throw new Error("History entry ID is required.");
+  if (!trackingNumber || !historyId) {
+    throw new Error(
+      "Tracking number and history ID are required."
+    );
   }
 
   return fetchApi(
     `${API_URL}/shipments/${encodeURIComponent(
-      String(trackingNumber).trim()
-    )}/history/${encodeURIComponent(
-      String(historyId).trim()
-    )}`,
+      trackingNumber
+    )}/history/${encodeURIComponent(historyId)}`,
     {
       method: "DELETE",
-      headers: {
-        Accept: "application/json",
-      },
     },
     true
   );
 };
 
+
 /* ============================================================
-   SUPPORTING DOCUMENT DOWNLOAD URL
+   SUPPORTING DOCUMENT URL
 ============================================================ */
 
-export const getSupportingDocumentDownloadUrl = (
+export const getSupportingDocumentUrl = (
   trackingNumber,
-  documentId
+  documentId,
+  action = "view"
 ) => {
   if (!trackingNumber || !documentId) {
     throw new Error(
@@ -582,11 +482,53 @@ export const getSupportingDocumentDownloadUrl = (
     );
   }
 
+  const validAction =
+    action === "download" ? "download" : "view";
+
   return (
-    `${API_URL}/shipments/` +
-    `${encodeURIComponent(trackingNumber)}/documents/` +
-    `${encodeURIComponent(documentId)}/download`
+    `${API_URL}/shipments/${encodeURIComponent(trackingNumber)}` +
+    `/documents/${encodeURIComponent(documentId)}/${validAction}`
   );
+};
+
+
+/* ============================================================
+   FETCH SUPPORTING DOCUMENT
+============================================================ */
+
+export const fetchSupportingDocument = async (
+  trackingNumber,
+  documentId
+) => {
+  const url = getSupportingDocumentUrl(
+    trackingNumber,
+    documentId,
+    "view"
+  );
+
+  const headers = {
+    ...getAuthHeaders(),
+  };
+
+  const response = await fetch(url, {
+    method: "GET",
+    headers,
+  });
+
+  if (!response.ok) {
+    let message = "Unable to retrieve supporting document.";
+
+    try {
+      const data = await response.json();
+      message = data?.message || message;
+    } catch {
+      // Keep default error.
+    }
+
+    throw new Error(message);
+  }
+
+  return response.blob();
 };
 
 
@@ -598,36 +540,12 @@ export const viewSupportingDocument = async (
   trackingNumber,
   documentId
 ) => {
-  const url = getSupportingDocumentViewUrl(
-    trackingNumber,
-    documentId
-  );
-
   const blob = await fetchSupportingDocument(
-    url,
     trackingNumber,
     documentId
   );
 
-  const objectUrl = URL.createObjectURL(blob);
-
-  const newWindow = window.open(
-    objectUrl,
-    "_blank",
-    "noopener,noreferrer"
-  );
-
-  if (!newWindow) {
-    URL.revokeObjectURL(objectUrl);
-
-    throw new Error(
-      "The document window was blocked. Please allow pop-ups and try again."
-    );
-  }
-
-  window.setTimeout(() => {
-    URL.revokeObjectURL(objectUrl);
-  }, 60000);
+  return openBlob(blob);
 };
 
 
@@ -640,55 +558,33 @@ export const downloadSupportingDocument = async (
   documentId,
   filename = "shipment-document"
 ) => {
-  const url = getSupportingDocumentDownloadUrl(
-    trackingNumber,
-    documentId
-  );
-
   const blob = await fetchSupportingDocument(
-    url,
     trackingNumber,
     documentId
   );
 
-  const objectUrl = URL.createObjectURL(blob);
+  const extension =
+    blob.type === "application/pdf" ? ".pdf" : "";
 
-  const link = document.createElement("a");
-
-  link.href = objectUrl;
-  link.download = filename;
-
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-
-  window.setTimeout(() => {
-    URL.revokeObjectURL(objectUrl);
-  }, 1000);
+  saveBlob(blob, `${filename}${extension}`);
 };
 
 
 /* ============================================================
    DELETE SHIPMENT
-   DELETE /api/shipments/:identifier
 ============================================================ */
 
-export const deleteShipment = async (identifier) => {
-  if (!identifier || !String(identifier).trim()) {
-    throw new Error(
-      "Tracking number, AWD number, or shipment ID is required."
-    );
+export const deleteShipment = async (trackingNumber) => {
+  if (!trackingNumber) {
+    throw new Error("Tracking number is required.");
   }
 
   return fetchApi(
     `${API_URL}/shipments/${encodeURIComponent(
-      String(identifier).trim()
+      trackingNumber
     )}`,
     {
       method: "DELETE",
-      headers: {
-        Accept: "application/json",
-      },
     },
     true
   );
@@ -696,97 +592,71 @@ export const deleteShipment = async (identifier) => {
 
 
 /* ============================================================
-   GET SHIPPING LABEL
-   GET /api/shipments/:identifier/label
+   MANUAL SHIPPING LABEL - GET PDF
 ============================================================ */
 
 export const getShippingLabel = async (identifier) => {
   if (!identifier) {
-    throw new Error("Shipment identifier is required.");
-  }
-
-  const headers = {
-    ...getAuthHeaders(true),
-    Accept: "application/pdf",
-  };
-
-  let response;
-
-  try {
-    response = await fetch(
-      `${API_URL}/shipments/${encodeURIComponent(identifier)}/label`,
-      {
-        method: "GET",
-        headers,
-      }
-    );
-  } catch (error) {
-    console.error(
-      "Shipping label request failed:",
-      error
-    );
-
     throw new Error(
-      "Unable to connect to the server to download the shipping label."
+      "Tracking number or AWD number is required."
     );
   }
 
-  if (!response.ok) {
-    const result = await response.json().catch(() => null);
-
-    throw new Error(
-      result?.message ||
-      `Unable to download shipping label (${response.status}).`
-    );
-  }
-
-  return response.blob();
+  return fetchPdf(
+    `${API_URL}/shipments/${encodeURIComponent(
+      identifier
+    )}/label`,
+    {
+      method: "GET",
+    },
+    true
+  );
 };
 
 
 /* ============================================================
-   DOWNLOAD SHIPPING LABEL
+   MANUAL SHIPPING LABEL - DOWNLOAD
 ============================================================ */
 
 export const downloadShippingLabel = async (identifier) => {
   const blob = await getShippingLabel(identifier);
 
-  const objectUrl = URL.createObjectURL(blob);
+  saveBlob(
+    blob,
+    `SpeedExpress-Label-${identifier}.pdf`
+  );
 
-  const link = document.createElement("a");
-
-  link.href = objectUrl;
-  link.download = `SpeedExpress-Label-${identifier}.pdf`;
-
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-
-  window.setTimeout(() => {
-    URL.revokeObjectURL(objectUrl);
-  }, 1000);
+  return true;
 };
 
 
 /* ============================================================
-   PRINT SHIPPING LABEL
+   MANUAL SHIPPING LABEL - VIEW
+============================================================ */
+
+export const viewManualShippingLabel = async (identifier) => {
+  const blob = await getShippingLabel(identifier);
+
+  return openBlob(blob);
+};
+
+
+/* ============================================================
+   MANUAL SHIPPING LABEL - PRINT
 ============================================================ */
 
 export const printShippingLabel = async (identifier) => {
   const blob = await getShippingLabel(identifier);
 
-  const objectUrl = URL.createObjectURL(blob);
+  const fileUrl = window.URL.createObjectURL(blob);
 
-  const printWindow = window.open(
-    objectUrl,
-    "_blank"
-  );
+  const printWindow = window.open(fileUrl, "_blank");
 
   if (!printWindow) {
-    URL.revokeObjectURL(objectUrl);
+    window.URL.revokeObjectURL(fileUrl);
 
     throw new Error(
-      "The print window was blocked. Please allow pop-ups and try again."
+      "Your browser blocked the print window. Please allow pop-ups."
     );
   }
 
@@ -795,42 +665,253 @@ export const printShippingLabel = async (identifier) => {
     printWindow.print();
   });
 
-  window.setTimeout(() => {
-    URL.revokeObjectURL(objectUrl);
+  setTimeout(() => {
+    window.URL.revokeObjectURL(fileUrl);
   }, 60000);
+
+  return true;
 };
 
 
 /* ============================================================
-   EXPORT DEFAULT API OBJECT
+   EKART - CREATE SHIPMENT
+   Backend route:
+   POST /api/ekart/create
+
+   Expected request:
+   {
+     shipmentId: "MongoDB shipment ID",
+     ekartPayload: { ... }
+   }
 ============================================================ */
 
+export const createEkartShipment = async (
+  shipmentId,
+  ekartPayload
+) => {
+  if (!shipmentId) {
+    throw new Error(
+      "Speed Express shipment ID is required."
+    );
+  }
+
+  if (
+    !ekartPayload ||
+    typeof ekartPayload !== "object" ||
+    Array.isArray(ekartPayload)
+  ) {
+    throw new Error(
+      "Valid Ekart shipment details are required."
+    );
+  }
+
+  return fetchApi(
+    `${API_URL}/ekart/create`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        shipmentId,
+        ekartPayload,
+      }),
+    },
+    true
+  );
+};
+
+
+/* ============================================================
+   EKART - TRACK SHIPMENT
+   Backend route:
+   GET /api/ekart/track/:id
+============================================================ */
+
+export const trackEkartShipment = async (identifier) => {
+  if (!identifier) {
+    throw new Error(
+      "Ekart tracking ID or waybill is required."
+    );
+  }
+
+  return fetchApi(
+    `${API_URL}/ekart/track/${encodeURIComponent(identifier)}`,
+    {
+      method: "GET",
+    },
+    true
+  );
+};
+
+
+/* ============================================================
+   EKART - CANCEL SHIPMENT
+   Backend route:
+   DELETE /api/ekart/cancel/:id
+============================================================ */
+
+export const cancelEkartShipment = async (identifier) => {
+  if (!identifier) {
+    throw new Error(
+      "Ekart shipment ID is required."
+    );
+  }
+
+  return fetchApi(
+    `${API_URL}/ekart/cancel/${encodeURIComponent(identifier)}`,
+    {
+      method: "DELETE",
+    },
+    true
+  );
+};
+
+
+/* ============================================================
+   EKART - GET LABEL PDF
+   Backend must return actual PDF bytes.
+============================================================ */
+
+export const getEkartLabel = async (shipmentId) => {
+  if (!shipmentId) {
+    throw new Error(
+      "Ekart shipment ID is required."
+    );
+  }
+
+  return fetchPdf(
+    `${API_URL}/ekart/label/${encodeURIComponent(shipmentId)}`,
+    {
+      method: "GET",
+    },
+    true
+  );
+};
+
+
+/* ============================================================
+   EKART - DOWNLOAD LABEL
+============================================================ */
+
+export const downloadEkartLabel = async (shipmentId) => {
+  const blob = await getEkartLabel(shipmentId);
+
+  saveBlob(
+    blob,
+    `SpeedExpress-Ekart-Label-${shipmentId}.pdf`
+  );
+
+  return true;
+};
+
+
+/* ============================================================
+   EKART - VIEW LABEL
+============================================================ */
+
+export const viewEkartLabel = async (shipmentId) => {
+  const blob = await getEkartLabel(shipmentId);
+
+  return openBlob(blob);
+};
+
+
+/* ============================================================
+   GENERIC SHIPMENT LABEL
+   Provider:
+   - Manual
+   - Ekart
+
+   Manual identifier = tracking number / AWD number
+   Ekart identifier = MongoDB shipment ID
+============================================================ */
+
+export const downloadShipmentLabel = async (
+  identifier,
+  provider = "Manual"
+) => {
+  if (!identifier) {
+    throw new Error("Shipment identifier is required.");
+  }
+
+  if (
+    String(provider).toLowerCase() === "ekart"
+  ) {
+    return downloadEkartLabel(identifier);
+  }
+
+  return downloadShippingLabel(identifier);
+};
+
+
+/* ============================================================
+   GENERIC VIEW SHIPMENT LABEL
+============================================================ */
+
+export const viewShipmentLabel = async (
+  identifier,
+  provider = "Manual"
+) => {
+  if (!identifier) {
+    throw new Error("Shipment identifier is required.");
+  }
+
+  if (
+    String(provider).toLowerCase() === "ekart"
+  ) {
+    return viewEkartLabel(identifier);
+  }
+
+  return viewManualShippingLabel(identifier);
+};
+
+
+/* ============================================================
+   DEFAULT API EXPORT
+============================================================ */
 
 const api = {
   API_URL,
 
+  // Health
   checkBackendHealth,
 
+  // Shipment
   createShipment,
   getAllShipments,
   trackShipment,
-
   updateShipment,
   updateShipmentStatus,
+  deleteShipment,
 
+  // Shipment history
   updateShipmentHistoryEntry,
   deleteShipmentHistoryEntry,
 
-  getSupportingDocumentViewUrl,
-  getSupportingDocumentDownloadUrl,
+  // Supporting documents
+  getSupportingDocumentUrl,
+  fetchSupportingDocument,
   viewSupportingDocument,
   downloadSupportingDocument,
 
-  deleteShipment,
-
+  // Manual labels
   getShippingLabel,
   downloadShippingLabel,
+  viewManualShippingLabel,
   printShippingLabel,
+
+  // Ekart
+  createEkartShipment,
+  trackEkartShipment,
+  cancelEkartShipment,
+  getEkartLabel,
+  downloadEkartLabel,
+  viewEkartLabel,
+
+  // Generic labels
+  downloadShipmentLabel,
+  viewShipmentLabel,
 };
 
 export default api;
