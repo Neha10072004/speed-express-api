@@ -1,4 +1,3 @@
-
 import Hero from "../components/Hero";
 import Services from "../components/Services";
 import WhySpeedExpress from "../components/WhySpeedExpress";
@@ -21,8 +20,7 @@ export default function Home() {
     className="diwali-banner-image"
   />
 </section>
-       
-
+ 
       <Hero />
       <Services />
       <WhySpeedExpress />
