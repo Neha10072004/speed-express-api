@@ -355,14 +355,16 @@ export const updateShipment = async (
 };
 
 
+
 /* ============================================================
    UPDATE SHIPMENT STATUS
+   Supports object payload and positional arguments.
    Supports optional proof-file upload.
 ============================================================ */
 
 export const updateShipmentStatus = async (
   trackingNumber,
-  status,
+  statusOrPayload,
   location = "",
   remarks = "",
   eventDateTime = "",
@@ -372,19 +374,53 @@ export const updateShipmentStatus = async (
     throw new Error("Tracking number is required.");
   }
 
+  // Support the object format used by Status.jsx
+  // and the older positional argument format.
+  const payload =
+    statusOrPayload && typeof statusOrPayload === "object"
+      ? statusOrPayload
+      : {
+          status: statusOrPayload,
+          location,
+          remarks,
+          eventDateTime,
+          proofFile,
+        };
+
+  const status = payload.status;
+
+  const currentLocation = String(
+    payload.location || payload.currentLocation || ""
+  ).trim();
+
   if (!status) {
     throw new Error("Shipment status is required.");
+  }
+
+  if (!currentLocation) {
+    throw new Error("Please enter the current shipment location.");
   }
 
   const formData = new FormData();
 
   formData.append("status", status);
-  formData.append("location", location);
-  formData.append("remarks", remarks);
-  formData.append("eventDateTime", eventDateTime);
+  formData.append("location", currentLocation);
+  formData.append("currentLocation", currentLocation);
+  formData.append("remarks", payload.remarks || "");
+  formData.append(
+    "eventDateTime",
+    payload.eventDateTime || ""
+  );
 
-  if (proofFile) {
-    formData.append("proofFile", proofFile);
+  if (payload.proofFile) {
+    formData.append("proofFile", payload.proofFile);
+  }
+
+  if (payload.visibleToCustomer !== undefined) {
+    formData.append(
+      "visibleToCustomer",
+      String(payload.visibleToCustomer)
+    );
   }
 
   return fetchApi(
@@ -398,7 +434,6 @@ export const updateShipmentStatus = async (
     true
   );
 };
-
 
 /* ============================================================
    UPDATE SHIPMENT HISTORY ENTRY
