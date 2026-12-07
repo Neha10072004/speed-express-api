@@ -6,15 +6,29 @@ const getConfig = () => {
     throw new Error("Delhivery integration is disabled.");
   }
 
-  if (process.env.DELHIVERY_ENV !== "production") {
-    throw new Error("Delhivery production environment is not configured.");
+  const env = process.env.DELHIVERY_ENV;
+  
+  const allowedEnvironments = {
+    staging: "https://staging-express.delhivery.com",
+    production: "https://track.delhivery.com",
+  };
+
+  if (!allowedEnvironments[env]) {
+    throw new Error("Invalid Delhivery environment.");
   }
 
-  const baseURL = process.env.DELHIVERY_API_BASE_URL;
+  const baseURL =
+    process.env.DELHIVERY_API_BASE_URL ||
+    allowedEnvironments[env];
+
+  if (baseURL.replace(/\/$/, "") !== allowedEnvironments[env]) {
+    throw new Error("Delhivery API URL does not match environment.");
+  }
+
   const token = process.env.DELHIVERY_API_TOKEN;
 
-  if (!baseURL || !token) {
-    throw new Error("Delhivery API credentials are missing.");
+  if (!token) {
+    throw new Error("Delhivery API token is missing.");
   }
 
   return { baseURL, token };
@@ -24,13 +38,12 @@ const checkPincodeServiceability = async (pincode) => {
   const { baseURL, token } = getConfig();
 
   const response = await axios.get(
-    `${baseURL.replace(/\/$/, "")}/c/api/pin-codes/json/`,
+    `${baseURL}/c/api/pin-codes/json/`,
     {
-      params: {
-        filter_codes: pincode,
-      },
+      params: { filter_codes: pincode },
       headers: {
         Authorization: `Token ${token}`,
+        "Content-Type": "application/json",
         Accept: "application/json",
       },
       timeout: 20000,
@@ -44,12 +57,11 @@ const checkPincodeServiceability = async (pincode) => {
       success: true,
       found: false,
       serviceable: false,
-      message: "No Delhivery serviceability information found.",
-      data: response.data,
+      message: "No serviceability information found.",
     };
   }
 
-  const postalCode = deliveryCodes[0]?.postal_code || {};
+  const postalCode = deliveryCodes[0].postal_code || {};
   const remarks = String(postalCode.remarks || "").trim();
 
   return {
@@ -61,13 +73,11 @@ const checkPincodeServiceability = async (pincode) => {
     district: postalCode.district || "",
     state: postalCode.state_code || "",
     prepaid: postalCode.pre_paid === "Y",
-    cod: postalCode.cash === "Y",
+    cod: postalCode.cod === "Y" || postalCode.cash === "Y",
     pickup: postalCode.pickup === "Y",
     reversePickup: postalCode.repl === "Y",
     remarks,
   };
 };
 
-module.exports = {
-  checkPincodeServiceability,
-};
+module.exports = { checkPincodeServiceability };
