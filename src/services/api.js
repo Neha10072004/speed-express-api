@@ -902,6 +902,20 @@ export const viewShipmentLabel = async (
 };
 
 
+export const checkDelhiveryPincode = async (pincode) => {
+  const cleanPincode = String(pincode || "").trim();
+
+  if (!/^\d{6}$/.test(cleanPincode)) {
+    throw new Error("Enter a valid 6-digit pincode.");
+  }
+
+  return fetchApi(
+    `${API_URL}/delhivery/pincode?pincode=${encodeURIComponent(cleanPincode)}`,
+    { method: "GET" },
+    false
+  );
+};
+
 /* ============================================================
    DEFAULT API EXPORT
 ============================================================ */
