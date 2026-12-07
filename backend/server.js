@@ -30,6 +30,7 @@ const shipmentRoutes = require("./routes/shipmentRoutes");
 const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const ekartRoutes = require("./routes/ekartRoutes");
+const delhiveryRoutes = require("./routes/delhiveryRoutes");
 
 /* ---------------- EXPRESS APP ---------------- */
 
@@ -163,6 +164,8 @@ app.use("/api/shipments", shipmentRoutes);
 /* ---------------- EKART ROUTES ---------------- */
 
 app.use("/api/ekart", ekartRoutes);
+
+app.use("/api/delhivery", delhiveryRoutes);
 
 /* =========================================================
    404 — ROUTE NOT FOUND
